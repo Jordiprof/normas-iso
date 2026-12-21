@@ -250,7 +250,8 @@ def _ejecutar_control(
     control: dict = {"norma": norma, "control": nombre, "modulo": modulo}
     try:
         control.update(fn(ctx))
-    except Exception as e:  # noqa: BLE001 — un control roto se informa como error, no detiene al resto
+    # Un control roto se informa como error, no detiene al resto.
+    except Exception as e:  # noqa: BLE001
         control.update(estado="error", hallazgos=[], error=limpiar(str(e)))
     for clave in ("hallazgos", "no_analizados"):
         if clave in control:
