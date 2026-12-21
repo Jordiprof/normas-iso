@@ -97,8 +97,7 @@ class HerramientasAccesibilidad:
         fallos = []
         for img in soup.find_all("img"):
             if img.get("alt") is None:
-                src = img.get("src", "sin src")
-                fallos.append(f"<img> sin atributo alt: '{src}'")
+                fallos.append(f"<img> sin atributo alt (línea {img.sourceline})")
         return fallos
 
     def _check_1_3_1_headings(self, soup: BeautifulSoup) -> list[str]:
@@ -109,8 +108,7 @@ class HerramientasAccesibilidad:
             nivel = int(tag.name[1])
             if nivel_anterior > 0 and nivel > nivel_anterior + 1:
                 fallos.append(
-                    f"Salto de encabezado de h{nivel_anterior} a h{nivel} "
-                    f"(texto: '{tag.get_text(strip=True)[:40]}')"
+                    f"Salto de encabezado de h{nivel_anterior} a h{nivel} (línea {tag.sourceline})"
                 )
             nivel_anterior = nivel
         return fallos
@@ -125,10 +123,9 @@ class HerramientasAccesibilidad:
             if color and bg:
                 ratio = self._ratio_contraste(self._luminancia(*color), self._luminancia(*bg))
                 if ratio < 4.5:
-                    texto_preview = tag.get_text(strip=True)[:30]
                     fallos.append(
                         f"Contraste insuficiente {ratio:.2f}:1 (mínimo 4.5:1) "
-                        f"en '{texto_preview}'"
+                        f"en <{tag.name}> (línea {tag.sourceline})"
                     )
         return fallos
 
@@ -138,8 +135,7 @@ class HerramientasAccesibilidad:
         for a in soup.find_all("a", href=True):
             texto = a.get_text(strip=True).lower()
             if texto in _TEXTOS_NO_DESCRIPTIVOS:
-                href = _attr(a, "href")[:40]
-                fallos.append(f"Enlace no descriptivo: texto='{texto}', href='{href}'")
+                fallos.append(f"Enlace no descriptivo: '{texto}' (línea {a.sourceline})")
         return fallos
 
     def _check_3_1_1_lang(self, soup: BeautifulSoup) -> list[str]:
@@ -152,6 +148,7 @@ class HerramientasAccesibilidad:
     def _check_3_3_2_labels(self, soup: BeautifulSoup) -> list[str]:
         """3.3.2 — Inputs de formulario sin label asociado."""
         fallos = []
+        etiquetados = {_attr(label, "for") for label in soup.find_all("label")}
         tipos_ignorados = {"submit", "reset", "button", "hidden", "image"}
         for inp in soup.find_all("input"):
             tipo = _attr(inp, "type", "text").lower()
@@ -162,13 +159,12 @@ class HerramientasAccesibilidad:
             # Tiene label explícito via for/id
             label_explicito = False
             if inp_id:
-                label_explicito = bool(soup.find("label", attrs={"for": inp_id}))
+                label_explicito = _attr(inp, "id") in etiquetados
             # Está dentro de un <label>
             en_label = bool(inp.find_parent("label"))
 
             if not label_explicito and not en_label and not aria_label:
-                nombre = inp.get("name") or inp.get("id") or inp.get("placeholder", "sin nombre")
-                fallos.append(f"<input name='{nombre}'> sin label asociado")
+                fallos.append(f"<input> sin label asociado (línea {inp.sourceline})")
         return fallos
 
     # ── Utilidades de contraste ───────────────────────────────────────────

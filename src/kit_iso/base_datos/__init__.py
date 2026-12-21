@@ -15,6 +15,7 @@ except ImportError:  # pragma: no cover — depende del entorno
     mysql = None  # type: ignore[assignment]
 
 # Import relativo: evita la dependencia circular con kit_iso/__init__.py.
+from .. import INSTALAR
 from ..seguridad import ToolkitSeguridad
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ COLUMNAS_PERMITIDAS = {"datos", "contenido", "valor", "texto"}
 
 _MSG_DRIVER = (
     "El driver '{driver}' no está disponible. Instala el extra de base de datos: "
-    'pip install "kit-iso[bd]"'
+    + INSTALAR.format("bd")
 )
 
 

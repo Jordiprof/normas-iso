@@ -232,11 +232,11 @@ def test_markdown_muestra_omitidos():
     assert "No aplica" in md
 
 
-def test_directorio_vacio_ok(tmp_path):
+def test_directorio_vacio_no_da_ok(tmp_path):
     r = ejecutar_auditoria(tmp_path)
     # sin archivos Python no puede haber secretos, CWE ni PII
     secretos = next(c for c in r["controles"] if "Secreto" in c["control"])
-    assert secretos["estado"] == "ok"
+    assert secretos["estado"] == "advertencia"
 
 
 # ── Exclusiones y docstrings ──────────────────────────────────────────────────
@@ -251,7 +251,7 @@ def test_excluir_salta_archivos(tmp_path):
 
     con_exclusion = ejecutar_auditoria(tmp_path, excluir=["demo/*"])
     secretos = next(c for c in con_exclusion["controles"] if "Secreto" in c["control"])
-    assert secretos["estado"] == "ok"
+    assert secretos["estado"] == "advertencia"
 
     sin_exclusion = ejecutar_auditoria(tmp_path)
     secretos = next(c for c in sin_exclusion["controles"] if "Secreto" in c["control"])
@@ -370,7 +370,7 @@ def test_cli_excluir_flag(tmp_path):
     result = _run("auditar", str(tmp_path), "--excluir", "demo/*", "--formato", "json")
     data = json.loads(result.stdout)
     secretos = next(c for c in data["controles"] if "Secreto" in c["control"])
-    assert secretos["estado"] == "ok"
+    assert secretos["estado"] == "advertencia"
 
 
 # ── init / skill / auditar con kit-iso.toml ───────────────────────────────────

@@ -7,7 +7,7 @@ name = "kit-iso"
 version = "1.2.0"
 description = "Controles técnicos automatizables para cumplimiento normativo (ISO 27001, 25010, 9241, 40500, AI Act, CRA)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "LicenseRef-Proprietary"
 license-files = ["LICENSE"]
 authors = [{ name = "Jordi" }]
@@ -27,7 +27,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -38,7 +37,6 @@ classifiers = [
 dependencies = [
     "cryptography>=41.0.0",
     "beautifulsoup4>=4.12.0",
-    "tomli>=2.0.0; python_version < '3.11'",
 ]
 
 [project.urls]
@@ -53,7 +51,7 @@ auditoria = [
     "bandit>=1.7.0",
     "radon>=6.0.0",
 ]
-# Servidor MCP `kit-iso-mcp`. La rama 2.x renombra FastMCP y exige Python 3.11 (ADR 0005).
+# Servidor MCP `kit-iso-mcp`. La rama 2.x renombra FastMCP: ver ADR 0005.
 mcp = [
     "mcp>=1.30,<2",
 ]
@@ -99,7 +97,7 @@ line-length = 100
 line-length = 100
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 files = ["src"]
 warn_redundant_casts = true
 warn_unused_ignores = true

@@ -4,7 +4,6 @@
 # Runtime
 cryptography>=41.0.0
 beautifulsoup4>=4.12.0
-tomli>=2.0.0; python_version < "3.11"
 
 # Extra [auditoria]: controles CWE y complejidad de `kit-iso auditar`
 bandit>=1.7.0

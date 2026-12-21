@@ -178,8 +178,8 @@ def _emitir(resultados: dict, formato: str, salida: str | None) -> None:
 
 def cmd_auditar(args: argparse.Namespace) -> None:
     directorio = Path(args.directorio)
-    if not directorio.exists():
-        _error(f"'{directorio}' no existe.")
+    if not directorio.is_dir():
+        _error(f"'{directorio}' no existe o no es un directorio.")
 
     ruta_cfg, cfg = _cargar_config(directorio, args.config)
 
@@ -307,7 +307,10 @@ def _parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = _parser().parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except ValueError as e:
+        _error(str(e))
 
 
 if __name__ == "__main__":

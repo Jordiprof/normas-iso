@@ -6,7 +6,7 @@ Si encuentras una vulnerabilidad, **no la hagas pública** hasta coordinar con n
 
 ### Cómo reportar
 
-Abre un [GitHub Security Advisory](https://github.com/jordiprof/kit-cumplimiento-iso/security/advisories/new) (privado) o envía los detalles a **jimprogdam@gmail.com** incluyendo:
+Abre un [GitHub Security Advisory](https://github.com/Jordiprof/normas-iso/security/advisories/new) (privado) o envía los detalles a **jimprogdam@gmail.com** incluyendo:
 
 - Descripción de la vulnerabilidad e impacto potencial
 - Pasos detallados para reproducirla
@@ -34,6 +34,7 @@ Abre un [GitHub Security Advisory](https://github.com/jordiprof/kit-cumplimiento
 
 | Versión | Soporte de seguridad |
 |---------|---------------------|
-| 1.1.x   | ✅ Activo |
+| 1.2.x   | ✅ Activo |
+| 1.1.x   | ⚠️ Solo correcciones críticas hasta 2027-03-31 |
 | 1.0.x   | ⚠️ Solo correcciones críticas hasta 2026-12-31 |
 | < 1.0   | ❌ Sin soporte |

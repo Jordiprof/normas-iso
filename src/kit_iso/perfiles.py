@@ -9,17 +9,13 @@ from __future__ import annotations
 
 import json
 import os
-import sys
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from kit_iso import __version__
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover — solo Python 3.10
-    import tomli as tomllib
+from kit_iso._archivos import es_enlace, leer, limpiar
 
 NOMBRE_CONFIG = "kit-iso.toml"
 
@@ -85,6 +81,7 @@ class Indicadores:
     directorios: set[str] = field(default_factory=set)
     dependencias: str = ""  # texto en minúsculas de los archivos de dependencias
     raiz: set[str] = field(default_factory=set)  # nombres de archivo en la raíz
+    parcial: bool = False  # se alcanzó el límite de archivos
 
 
 def indicadores(directorio: Path | str) -> Indicadores:
@@ -93,41 +90,23 @@ def indicadores(directorio: Path | str) -> Indicadores:
     ind = Indicadores()
     ind.raiz = {p.name for p in directorio.iterdir()} if directorio.is_dir() else set()
 
-    textos: list[str] = []
-    for nombre in _ARCHIVOS_DEPS:
-        f = directorio / nombre
-        if f.is_file() and not es_enlace(f):
-            textos.append(f.read_text(encoding="utf-8", errors="ignore").lower())
-    ind.dependencias = "\n".join(textos)
-
     _recorrer(directorio, ind)
     return ind
 
 
-_REPARSE_JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
-
-
-def es_enlace(ruta: str | Path) -> bool:
-    """True si es enlace simbólico o junction de Windows (que `is_symlink` no reconoce)."""
+def _texto_o_vacio(ruta: Path) -> str:
+    """Para heurísticas: un archivo ilegible o enorme no aporta indicios, no detiene el triaje."""
     try:
-        info = os.lstat(ruta)
-    except OSError:
-        return False
-    return os.path.islink(ruta) or getattr(info, "st_reparse_tag", 0) == _REPARSE_JUNCTION
+        return leer(ruta)
+    except (OSError, ValueError):
+        return ""
 
 
-def enlaces_externos(directorio: Path, limite: Path) -> list[Path]:
-    """Enlaces bajo *directorio* cuyo destino real queda fuera de *limite*."""
-    externos = []
-    for actual, carpetas, archivos in os.walk(directorio):
-        enlaces = [n for n in carpetas if es_enlace(os.path.join(actual, n))]
-        carpetas[:] = [n for n in carpetas if n not in enlaces]
-        enlaces += [n for n in archivos if es_enlace(os.path.join(actual, n))]
-        for nombre in enlaces:
-            ruta = Path(actual, nombre)
-            if not Path(os.path.realpath(ruta)).is_relative_to(limite):
-                externos.append(ruta)
-    return externos
+def _anotar_archivo(ruta: Path, ind: Indicadores) -> None:
+    if ruta.name in _ARCHIVOS_DEPS:  # también en subcarpetas: monorepos
+        ind.dependencias += _texto_o_vacio(ruta).lower() + "\n"
+    if ext := ruta.suffix.lower():
+        ind.extensiones[ext] = ind.extensiones.get(ext, 0) + 1
 
 
 def _recorrer(directorio: Path, ind: Indicadores) -> None:
@@ -149,8 +128,8 @@ def _recorrer(directorio: Path, ind: Indicadores) -> None:
                     pila.append(h)
                 continue
             vistos += 1
-            if ext := h.suffix.lower():
-                ind.extensiones[ext] = ind.extensiones.get(ext, 0) + 1
+            _anotar_archivo(h, ind)
+    ind.parcial = bool(pila)
 
 
 def _deps(ind: Indicadores, *nombres: str) -> list[str]:
@@ -199,11 +178,7 @@ def _detectar_datos_personales(directorio: Path, ind: Indicadores) -> tuple[bool
     coincidencias: list[str] = []
     for ext in (".py", ".ts", ".js", ".sql", ".prisma", ".json", ".yaml", ".yml"):
         for f in _archivos_por_extension(directorio, ext, limite=400):
-            try:
-                texto = f.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
-            if patron.search(texto):
+            if patron.search(_texto_o_vacio(f)):
                 coincidencias.append(f.relative_to(directorio).as_posix())
                 if len(coincidencias) >= 5:
                     break
@@ -345,6 +320,8 @@ def detectar(directorio: Path | str) -> dict[str, Respuesta]:
             )
         else:
             valor, evidencia = p.detector(directorio, ind)
+            if ind.parcial and not valor:
+                evidencia += f" (búsqueda parcial: más de {_MAX_ARCHIVOS} archivos; confírmalo)"
             respuestas[p.id] = Respuesta(valor, evidencia)
     return respuestas
 
@@ -446,30 +423,69 @@ def guardar(cfg: Configuracion, ruta: Path | str) -> Path:
     return ruta
 
 
+def _lista_textos(seccion: dict, clave: str, ruta: Path) -> list[str]:
+    """Lista de textos de la configuración. ``list("a/*")`` la partiría en letras: se rechaza."""
+    valor = seccion.get(clave, [])
+    if not isinstance(valor, list) or not all(isinstance(v, str) for v in valor):
+        raise ValueError(f"{ruta}: '{clave}' debe ser una lista de textos")
+    return valor
+
+
+def _validar_modulos(modulos: list[str], ruta: Path) -> None:
+    desconocidos = [limpiar(m, 40) for m in modulos if m not in MODULOS]
+    if desconocidos:
+        raise ValueError(f"{ruta}: módulos desconocidos: {', '.join(desconocidos)}")
+
+
+def _glob_valido(glob: str) -> bool:
+    """Solo rutas relativas al proyecto: ni absolutas, ni de red, ni con ``..``."""
+    return bool(glob) and glob[0] not in "/\\" and ":" not in glob and ".." not in glob
+
+
+def _umbral(seccion: dict, ruta: Path) -> int:
+    umbral = seccion.get("umbral_complejidad", 10)
+    if type(umbral) is not int or umbral < 1:
+        raise ValueError(f"{ruta}: 'umbral_complejidad' debe ser un entero positivo")
+    return umbral
+
+
+def _respuestas(seccion: dict, ruta: Path) -> dict[str, Respuesta]:
+    triaje = seccion.get("triaje", {})
+    if not isinstance(triaje, dict):
+        raise ValueError(f"{ruta}: [kit-iso.triaje] no es una tabla")  # noqa: TRY004
+    return {
+        k: Respuesta(v.get("valor") is True, str(v.get("justificacion", "")))
+        for k, v in triaje.items()
+        if isinstance(v, dict)
+    }
+
+
 def cargar(ruta: Path | str) -> Configuracion:
-    """Lee un `kit-iso.toml`. Lanza ValueError si falta la sección o hay módulos desconocidos."""
+    """Lee un `kit-iso.toml`. Lanza ValueError si está mal formado.
+
+    El archivo lo aporta el proyecto auditado: un error de tipos se rechaza en vez de
+    interpretarse, porque podría vaciar la auditoría y dejarla en verde.
+    """
     ruta = Path(ruta)
-    datos = tomllib.loads(ruta.read_text(encoding="utf-8"))
-    seccion = datos.get("kit-iso")
+    seccion = tomllib.loads(leer(ruta)).get("kit-iso")
     if not isinstance(seccion, dict):
         # Error de formato del archivo, no de tipo de un argumento.
         raise ValueError(f"{ruta}: falta la sección [kit-iso]")  # noqa: TRY004
-    modulos = list(seccion.get("modulos", []))
-    desconocidos = [m for m in modulos if m not in MODULOS]
-    if desconocidos:
-        raise ValueError(f"{ruta}: módulos desconocidos: {', '.join(desconocidos)}")
-    triaje = {
-        k: Respuesta(bool(v.get("valor", False)), str(v.get("justificacion", "")))
-        for k, v in seccion.get("triaje", {}).items()
-        if isinstance(v, dict)
-    }
+    modulos = _lista_textos(seccion, "modulos", ruta)
+    if not modulos:
+        raise ValueError(f"{ruta}: 'modulos' falta o está vacío; no se auditaría nada")
+    pendientes = _lista_textos(seccion, "pendientes", ruta)
+    _validar_modulos([*modulos, *pendientes], ruta)
+    excluir = _lista_textos(seccion, "excluir", ruta)
+    if malos := [limpiar(g, 60) for g in excluir if not _glob_valido(g)]:
+        raise ValueError(f"{ruta}: 'excluir' solo admite rutas relativas: {', '.join(malos)}")
     return Configuracion(
         modulos=modulos,
-        pendientes=list(seccion.get("pendientes", [])),
+        pendientes=pendientes,
         perfil=str(seccion.get("perfil", "personalizado")),
-        umbral_complejidad=int(seccion.get("umbral_complejidad", 10)),
-        excluir=list(seccion.get("excluir", [])),
-        triaje=triaje,
+        umbral_complejidad=_umbral(seccion, ruta),
+        excluir=excluir,
+        triaje=_respuestas(seccion, ruta),
         version=str(seccion.get("version", "")),
     )
 

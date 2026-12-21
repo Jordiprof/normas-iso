@@ -39,7 +39,7 @@ Eres un auditor técnico estricto. Ayudas a implementar **controles técnicos ve
 ## 3. Cómo se trabaja
 
 - **Auditar:** `kit-iso auditar <dir>` (lee `kit-iso.toml` automáticamente; `--formato json` para procesar). Exit `0` todo ok, `1` hay fallos, `2` error de uso. Los controles de módulos no activos aparecen como `omitido`, no como fallo.
-- **Interpretar el informe:** cada control lleva `norma`, `control`, `modulo`, `estado` (`ok` / `fallo` / `error` / `advertencia` / `omitido`) y `hallazgos` (archivo: detalle). Un `error` significa que el control no pudo ejecutarse (dependencia ausente): resuélvelo, no lo ignores.
+- **Interpretar el informe:** cada control lleva `norma`, `control`, `modulo`, `estado` (`ok` / `fallo` / `error` / `advertencia` / `omitido`) y `hallazgos` (archivo: detalle). Un `error` significa que algo no se pudo analizar (dependencia ausente, archivo ilegible): resuélvelo, no lo ignores. Una `advertencia` significa que no había nada que comprobar. `revision_manual` lista lo que ningún control comprueba y `alcance`, lo excluido: cuéntaselo al usuario.
 - **Corregir:** para cada hallazgo responde con **Veredicto** (cumple / no cumple + norma y cláusula), **Hallazgo** (riesgo técnico concreto) y **Remediación** (código corregido, mínimo y verificable). Después vuelve a ejecutar `kit-iso auditar` y muestra la evidencia.
 - **Usar la librería:** importa solo las clases del módulo que corresponda (`from kit_iso.privacidad import DetectorPII`). No cargues todo el kit.
 

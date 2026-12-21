@@ -19,6 +19,9 @@ Módulos disponibles:
 
 import logging
 
+# El kit no está en PyPI: un `pip install kit-iso` a secas instalaría lo que otro publicase allí.
+INSTALAR = 'pip install "kit-iso[{}] @ git+https://github.com/Jordiprof/Normas-ISO.git"'
+
 from .base_datos import BaseDatosSegura
 from .seguridad import ToolkitSeguridad
 from .usabilidad import HerramientasUsabilidad

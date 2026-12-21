@@ -92,11 +92,13 @@ def test_catalogo_clasifica_todos_los_modulos_y_las_clases_existen():
     import importlib
 
     tipos = {m["modulo"]: m["tipo"] for m in catalogo()["modulos"]}
-    assert {m for m, t in tipos.items() if t == "manual"} == set(REVISION_MANUAL)
+    assert set(REVISION_MANUAL) == set(perfiles.MODULOS) - set(perfiles.MODULOS_PENDIENTES)
+    assert tipos["ai_act"] == "manual"
     assert {m for m, t in tipos.items() if t == "pendiente"} == set(perfiles.MODULOS_PENDIENTES)
     for modulo, (clases, _) in REVISION_MANUAL.items():
         for clase in clases:
-            assert hasattr(importlib.import_module(f"kit_iso.{modulo}"), clase)
+            submodulo, _, nombre = f"{modulo}.{clase}".rpartition(".")
+            assert hasattr(importlib.import_module(f"kit_iso.{submodulo}"), nombre)
 
 
 # ── triaje ────────────────────────────────────────────────────────────────────
@@ -141,9 +143,10 @@ def test_auditar_devuelve_hallazgos_por_norma_sin_secretos(proyecto):
 
 def test_auditar_no_da_por_superado_lo_que_no_comprueba(proyecto):
     d = _datos(_llamar(proyecto, "auditar", ruta="app"))
-    assert [(m["modulo"], m["estado"]) for m in d["revision_manual"]] == [
-        ("ai_act", "revision_manual")
-    ]
+    cobertura = {m["modulo"]: m["cobertura"] for m in d["revision_manual"]}
+    assert cobertura["ai_act"] == "ninguna"
+    assert cobertura["seguridad"] == "parcial"
+    assert "privacidad" not in cobertura  # no activo
     assert "ai_act" not in {c["modulo"] for c in d["controles"]}
 
 
@@ -257,7 +260,7 @@ def test_auditar_por_stdio_real(proyecto):
     """El cliente en memoria no detecta el bloqueo de bandit al heredar stdin en Windows."""
     pytest.importorskip("bandit")
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "kit_iso.mcp_servidor", "--raiz", str(proyecto)]
+        command=sys.executable, args=["-I", "-m", "kit_iso.mcp_servidor", "--raiz", str(proyecto)]
     )
 
     async def principal():

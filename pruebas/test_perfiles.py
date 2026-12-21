@@ -116,7 +116,7 @@ def test_cargar_modulo_desconocido_falla(tmp_path):
 
 
 def test_localizar_en_padres(tmp_path):
-    (tmp_path / "kit-iso.toml").write_text("[kit-iso]\nmodulos = []\n", encoding="utf-8")
+    (tmp_path / "kit-iso.toml").write_text('[kit-iso]\nmodulos = ["seguridad"]\n', encoding="utf-8")
     sub = tmp_path / "src" / "paquete"
     sub.mkdir(parents=True)
     assert localizar(sub) == tmp_path / "kit-iso.toml"

@@ -2,22 +2,19 @@
 
 import json
 import re
-import sys
-from datetime import datetime, timedelta, timezone
+import tomllib
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import ClassVar
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover — solo Python 3.10
-    import tomli as tomllib
+from kit_iso._archivos import leer, limpiar
 
 # ── SBOM (CRA Art. 13.5) ──────────────────────────────────────────────────────
 
 
 # Nombre, extras y especificador de una dependencia PEP 508; el marcador (`; ...`) se descarta.
 _DEPENDENCIA = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*([^;]*)")
-_ESPECIFICADOR = re.compile(r"\(?\s*(?:===|==|~=|!=|>=|<=|>|<)")
+_ESPECIFICADOR = re.compile(r"\(?\s*[=~!<>][A-Za-z0-9.*+!_=~<>,\s-]{0,120}\)?")
 _VERSION_EXACTA = re.compile(r"={2,3}\s*([A-Za-z0-9.!+_-]+)")
 
 
@@ -45,10 +42,18 @@ def _parsear_dependencia(texto: str, opcional: bool = False) -> dict | None:
     if espec.startswith("@"):
         # La URL puede llevar credenciales: se anota que existe, no se copia.
         return _componente(nombre, None, "referencia directa (URL)", opcional)
-    if espec and not _ESPECIFICADOR.match(espec):
+    if espec and not _ESPECIFICADOR.fullmatch(espec):
         return None
     exacta = _VERSION_EXACTA.fullmatch(espec)
     return _componente(nombre, exacta.group(1) if exacta else None, espec, opcional)
+
+
+def _describir_ignorada(linea: str) -> str:
+    """Qué era la línea, sin copiar URLs: pueden llevar credenciales en cualquier parte."""
+    if linea.startswith("-"):
+        opcion = re.split(r"[\s=]", linea, maxsplit=1)[0]
+        return limpiar(linea) if opcion in ("-r", "-c") and "://" not in linea else opcion
+    return "referencia directa (URL)" if "://" in linea else limpiar(linea)
 
 
 def _lineas_requirements(texto: str) -> list[str]:
@@ -58,13 +63,17 @@ def _lineas_requirements(texto: str) -> list[str]:
     return [linea for linea in limpias if linea]
 
 
-def _dependencias_pyproject(texto: str) -> list[tuple[str, bool]]:
-    """Dependencias PEP 621 como (requisito, es_opcional). Lanza ValueError si el TOML es inválido."""
+def _dependencias_pyproject(texto: str) -> tuple[list[tuple[str, bool]], list[str]]:
+    """Dependencias PEP 621 como (requisito, es_opcional), y campos dinámicos sin resolver.
+
+    Lanza ValueError si el TOML es inválido.
+    """
     proyecto = tomllib.loads(texto).get("project", {})
     deps = [(d, False) for d in proyecto.get("dependencies", [])]
     for grupo in proyecto.get("optional-dependencies", {}).values():
         deps += [(d, True) for d in grupo]
-    return deps
+    dinamicos = {"dependencies", "optional-dependencies"} & set(proyecto.get("dynamic", []))
+    return deps, [f"{campo} (dynamic)" for campo in sorted(dinamicos)]
 
 
 class GeneradorSBOM:
@@ -90,19 +99,19 @@ class GeneradorSBOM:
         path = Path(ruta)
         if not path.exists():
             return self._sbom([], nombre_componente)
-        texto = path.read_text(encoding="utf-8")
+        texto = leer(path)
+        ignoradas: list[str] = []
         if path.suffix == ".toml":
-            requisitos = _dependencias_pyproject(texto)
+            requisitos, ignoradas = _dependencias_pyproject(texto)
         else:
             requisitos = [(linea, False) for linea in _lineas_requirements(texto)]
 
         # Una misma dependencia puede repetirse (runtime + extras): gana la primera, la de runtime.
         componentes: dict[str, dict] = {}
-        ignoradas = []
         for requisito, opcional in requisitos:
             comp = _parsear_dependencia(requisito, opcional)
             if comp is None:
-                ignoradas.append(re.sub(r"//[^/@\s]*@", "//", requisito))
+                ignoradas.append(_describir_ignorada(requisito))
             else:
                 componentes.setdefault(comp["purl"], comp)
         return self._sbom(list(componentes.values()), nombre_componente, ignoradas)
@@ -115,7 +124,7 @@ class GeneradorSBOM:
     @staticmethod
     def _sbom(componentes: list[dict], nombre: str, ignoradas: list[str] | None = None) -> dict:
         metadata: dict = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "component": {"type": "application", "name": nombre},
             "norma": "CRA Art. 13.5 + ISO/IEC 29147",
         }
@@ -156,9 +165,7 @@ class GeneradorPoliticaVulnerabilidades:
         expires_dias: int = 365,
     ) -> str:
         """Genera /.well-known/security.txt según RFC 9116 (CRA Art. 14 + ISO 29147)."""
-        expira = (datetime.now(timezone.utc) + timedelta(days=expires_dias)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
+        expira = (datetime.now(UTC) + timedelta(days=expires_dias)).strftime("%Y-%m-%dT%H:%M:%SZ")
         return (
             f"Contact: mailto:{contacto_email}\n"
             f"Policy: {url_politica}\n"
@@ -300,7 +307,7 @@ class PlantillaReporteVulnerabilidad:
 
     @staticmethod
     def _ts() -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
     def aviso_inicial_24h(
         self,

@@ -11,8 +11,47 @@ from collections.abc import Iterable
 from kit_iso import __version__, perfiles
 from kit_iso._auditoria import CONTROLES_POR_MODULO
 
-# Módulos sin control automatizado: qué clases usar y qué hay que comprobar a mano.
+# Qué hay que comprobar a mano en cada módulo y con qué clases. Incluye los que tienen control
+# automatizado: ese control cubre solo una parte de la norma.
 REVISION_MANUAL: dict[str, tuple[tuple[str, ...], str]] = {
+    "seguridad": (
+        (
+            "ToolkitSeguridad",
+            "validador.ValidadorContrasenasSeguras",
+            "validador.ValidadorSecurityHeaders",
+            "validador.ValidadorTLS",
+        ),
+        (
+            "Cifrado, hashing de contraseñas, cabeceras HTTP y TLS. Los secretos solo se buscan "
+            "en archivos .py: revisa también configuración, .env y otros lenguajes."
+        ),
+    ),
+    "calidad": (
+        ("HerramientasCalidad",),
+        "Cobertura de tests y rendimiento. La complejidad solo se mide en Python.",
+    ),
+    "iso_5055": (
+        ("AnalizadorISO5055",),
+        "Debilidades en código que no sea Python, que bandit no analiza.",
+    ),
+    "accesibilidad": (
+        ("HerramientasAccesibilidad",),
+        (
+            "Criterios WCAG más allá de los seis automatizados (teclado, foco, lectores de "
+            "pantalla) y plantillas que no sean .html (JSX, Vue, Jinja)."
+        ),
+    ),
+    "privacidad": (
+        ("EnmascaradorLogs", "ChecklistCloudPrivacidad"),
+        (
+            "Datos personales en logs y en la nube, base legal, plazos y derechos. El control "
+            "automatizado solo mira archivos .py."
+        ),
+    ),
+    "cra": (
+        ("GeneradorSBOM", "ChecklistSecureByDesign"),
+        "Contenido real de la política de divulgación, SBOM completo y seguridad por diseño.",
+    ),
     "usabilidad": (
         ("HerramientasUsabilidad",),
         "Validación de entradas, mensajes de error útiles y métricas de uso.",
@@ -61,10 +100,13 @@ def _activado_por(modulo: str) -> str:
 
 
 def revision_manual(modulos: Iterable[str]) -> list[dict]:
-    """De *modulos*, los que `auditar` no comprueba, con las indicaciones para revisarlos."""
+    """Lo que `auditar` no comprueba de *modulos*, con las indicaciones para revisarlo.
+
+    ``cobertura`` es ``ninguna`` si no hay control automatizado y ``parcial`` si lo hay.
+    """
     pendientes = []
     for modulo in modulos:
-        if tipo_de(modulo) != "manual":
+        if modulo not in REVISION_MANUAL:
             continue
         clases, comprobar = REVISION_MANUAL[modulo]
         pendientes.append(
@@ -72,6 +114,7 @@ def revision_manual(modulos: Iterable[str]) -> list[dict]:
                 "modulo": modulo,
                 "norma": norma_de(modulo),
                 "estado": "revision_manual",
+                "cobertura": "parcial" if tipo_de(modulo) == "automatizado" else "ninguna",
                 "clases": [f"kit_iso.{modulo}.{c}" for c in clases],
                 "comprobar": comprobar,
             }

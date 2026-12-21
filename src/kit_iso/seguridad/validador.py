@@ -15,9 +15,9 @@ class ValidadorSeguridad:
     """
 
     PATRONES_CRITICOS: ClassVar[list[tuple[str, str]]] = [
-        (r'password\s*=\s*[\'"].+[\'"]', "contraseña hardcodeada"),
-        (r'api_key\s*=\s*[\'"].+[\'"]', "api_key hardcodeada"),
-        (r'secret\s*=\s*[\'"].+[\'"]', "secret hardcodeado"),
+        (r'password\s*=\s*[\'"].{1,200}[\'"]', "contraseña hardcodeada"),
+        (r'api_key\s*=\s*[\'"].{1,200}[\'"]', "api_key hardcodeada"),
+        (r'secret\s*=\s*[\'"].{1,200}[\'"]', "secret hardcodeado"),
         (r"Bearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+", "JWT/Bearer token"),
         (r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", "clave privada PEM"),
         (r"AKIA[0-9A-Z]{16}", "clave AWS IAM"),
@@ -37,13 +37,15 @@ class ValidadorSeguridad:
                 hallazgos.append(f"RIESGO ISO 27001: {descripcion} (patrón: {patron})")
 
         # Cadenas de alta entropía: posibles tokens/claves sin nombre revelador.
+        linea, contado = 1, 0
         patron_cadena = r'[\'"][A-Za-z0-9+/=_\-]{' + str(self.longitud_min_entropia) + r',}[\'"]'
         for match in re.finditer(patron_cadena, contenido_codigo):
+            linea += contenido_codigo.count("\n", contado, match.start())
+            contado = match.start()
             valor = match.group().strip("'\"")
             entropia = self._entropia_shannon(valor)
             if entropia >= self.umbral_entropia:
                 # Se da la línea, nunca el valor: el informe acaba en logs, CI o en un modelo.
-                linea = contenido_codigo.count("\n", 0, match.start()) + 1
                 hallazgos.append(
                     f"RIESGO ISO 27001: cadena de alta entropía "
                     f"({entropia:.2f} bits/char, {len(valor)} caracteres) en la línea {linea}"
@@ -89,6 +91,8 @@ class ValidadorContrasenasSeguras:
                 import bcrypt
             except ImportError as e:
                 raise ImportError("bcrypt no está instalado: pip install bcrypt") from e
+            if len(contrasena.encode()) > 72:
+                raise ValueError("bcrypt solo usa los primeros 72 bytes: usa argon2")
             return bcrypt.hashpw(contrasena.encode(), bcrypt.gensalt()).decode()
 
     def verificar(self, contrasena: str, hash_almacenado: str) -> bool:
@@ -109,6 +113,8 @@ class ValidadorContrasenasSeguras:
                 import bcrypt
             except ImportError as e:
                 raise ImportError("bcrypt no está instalado: pip install bcrypt") from e
+            if len(contrasena.encode()) > 72:
+                return False
             return bcrypt.checkpw(contrasena.encode(), hash_almacenado.encode())
 
 

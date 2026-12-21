@@ -5,7 +5,6 @@ ejecutarse y rutas que no deben leerse fuera de la carpeta indicada.
 """
 
 import json
-import subprocess
 import sys
 from unittest.mock import patch
 
@@ -68,7 +67,7 @@ def test_bandit_no_hereda_stdin():
     with patch("kit_iso.iso_5055.subprocess.run") as run:
         run.return_value.stdout = '{"results": []}'
         AnalizadorISO5055().analizar_directorio(".")
-    assert run.call_args.kwargs["stdin"] is subprocess.DEVNULL
+    assert run.call_args.kwargs["input"]  # tubería propia
 
 
 def test_bandit_no_ejecuta_modulos_del_proyecto_auditado(tmp_path, monkeypatch):

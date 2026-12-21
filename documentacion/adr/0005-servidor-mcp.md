@@ -10,13 +10,14 @@ La skill enseña a un agente a usar la CLI, pero exige que el agente pueda lanza
 
 - **Capa fina.** `mcp_servidor.py` solo valida rutas, limita el tamaño y declara el contrato. La auditoría usa `auditar_proyecto`, compartida con la CLI. Las normas salen de `catalogo.py`, derivado de `perfiles.MODULOS` y de los controles reales.
 - **Solo lectura.** Sin `kit-iso.toml`, `triaje` devuelve una propuesta con `confirmado: false`; no la escribe.
-- **Una raíz por servidor** (`--raiz`). La ruta se comprueba sobre el texto, antes de tocar el disco, y otra vez tras resolver enlaces. El parámetro `limite` impide además buscar en carpetas superiores y seguir enlaces hacia fuera.
-- **Lo no comprobado se dice.** Las normas activas sin control automatizado salen en `revision_manual`, nunca como superadas.
+- **Una raíz por servidor** (`--raiz`). La ruta se comprueba sobre el texto, antes de tocar el disco, y otra vez tras resolver enlaces. El parámetro `limite` impide además buscar en carpetas superiores. Los enlaces no se siguen nunca.
+- **Lo no comprobado se dice.** Las normas activas sin control automatizado salen en `revision_manual`, nunca como superadas. Un control solo es `ok` si analizó algo y nada quedó sin analizar.
+- **El proyecto auditado no es de confianza.** No configura las herramientas (`.bandit` se ignora), su `kit-iso.toml` se valida y lo que excluye se declara en la respuesta.
 - **SDK `mcp>=1.30,<2`**, en el extra `[mcp]`.
 
 ## Alternativas consideradas
 
-- **SDK 2.x** (`MCPServer`): descartada por ahora. Exige Python 3.11 y el kit admite 3.10. Migrar afecta a `crear_servidor` y a los tests.
+- **SDK 2.x** (`MCPServer`): descartada por ahora. Se eligió 1.x para no exigir Python 3.11; después la auditoría de seguridad obligó a subir a 3.11 igualmente, así que ya no hay impedimento, solo trabajo pendiente. Migrar afecta a `crear_servidor` y a los tests.
 - **Lanzar la CLI como subproceso y devolver su texto**: descartada. Pierde la estructura y obliga a interpretar códigos de salida.
 - **Una tool que escriba `kit-iso.toml`**: descartada. El triaje lo confirma una persona (ADR 0004).
 - **HTTP**: descartada. El código auditado está en la máquina del usuario; stdio no abre puertos.
@@ -25,5 +26,5 @@ La skill enseña a un agente a usar la CLI, pero exige que el agente pueda lanza
 
 - ✅ Los arreglos que exigía el MCP (secretos fuera de los hallazgos, bandit sin heredar stdin ni ejecutar módulos del proyecto) benefician también a la CLI.
 - ✅ Las operaciones son funciones normales, separadas del SDK.
-- ⚠️ La rama 1.x del SDK dejará de mantenerse; habrá que migrar al retirar Python 3.10.
+- ⚠️ La rama 1.x del SDK dejará de mantenerse; habrá que migrar a 2.x.
 - ⚠️ El cliente en memoria no reproduce los problemas de stdio: hay un test con el transporte real.

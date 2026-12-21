@@ -13,12 +13,21 @@ Servidor MCP: cualquier agente compatible puede auditar un proyecto con el kit. 
 
 - **`kit-iso-mcp`** (extra `[mcp]`): servidor MCP por stdio, de solo lectura y limitado a `--raiz`. Tools `triaje`, `auditar` y `generar_sbom`, recurso `kit-iso://catalogo` y prompt `revisar-cumplimiento`.
 - **`kit_iso.catalogo`**: normas y controles del kit, separando los automatizados de los que exigen revisión manual.
-- `ejecutar_auditoria(limite=...)` y `perfiles.localizar(limite=...)`: no buscan por encima de esa carpeta ni siguen enlaces hacia fuera.
+- `ejecutar_auditoria(limite=...)` y `perfiles.localizar(limite=...)`: no buscan por encima de esa carpeta.
+- El informe declara lo que no ha comprobado: `revision_manual`, `alcance` (exclusiones, umbral, enlaces no seguidos) y, por control, `archivos_analizados` y `no_analizados`.
 
 ### Seguridad
 
 - **Auditar un proyecto podía ejecutar código suyo**: lanzado desde la raíz del proyecto, `python -m bandit` importaba antes un `bandit.py` o `argparse.py` del directorio de trabajo.
 - **Los informes ya no incluyen secretos**: el hallazgo de alta entropía mostraba 20 caracteres del valor (ahora da la línea y la longitud) y el de bandit, la contraseña encontrada.
+- **Un control podía dar `ok` sin comprobar nada**: sin `radon`, con archivos que no se podían analizar o con `excluir` escrito como texto en vez de lista. Ahora sale `error`, y `advertencia` si no hay archivos que mirar.
+- **El proyecto auditado podía manipular la auditoría** con un `.bandit` (desactivar reglas, abrir rutas ajenas) o con rutas de red en `excluir`. El `.bandit` se ignora y `kit-iso.toml` se valida.
+- El informe Markdown escapa los textos del proyecto; los hallazgos WCAG dan la línea en vez de copiar el HTML.
+- Los archivos de más de 2 MB no se analizan y se declaran; varias expresiones regulares tenían coste cuadrático.
+- `EnmascaradorLogs`: el filtro de logging no enmascaraba argumentos ni trazas.
+- La GitHub Action no interpola inputs en el script ni usa el token, y fija las actions por SHA.
+- `kit-iso init` no escribe a través de enlaces que salgan del proyecto.
+- bcrypt rechaza contraseñas de más de 72 bytes, que truncaba en silencio.
 
 ### Corregido
 
@@ -28,8 +37,11 @@ Servidor MCP: cualquier agente compatible puede auditar un proyecto con el kit. 
 
 ### Cambiado
 
+- **Python 3.11 como mínimo**: `soupsieve`, dependencia del kit, ya no publica parches de seguridad para 3.10.
+- **Proyectos que antes pasaban pueden fallar**: los archivos con errores de sintaxis cuentan como `error`, y `kit-iso.toml` se rechaza si `modulos` está vacío o los tipos no son correctos.
+- La action ya no tiene los inputs `version` ni `token`: instala el código de la ref con la que se invoca.
+- Los enlaces simbólicos y junctions no se siguen; se listan en el informe.
 - Los hallazgos CWE dan la ruta relativa del archivo, no solo su nombre.
-- `kit-iso init --detectar` no sigue enlaces simbólicos ni junctions.
 - README: el repositorio es público (decía privado).
 
 ## [1.1.0] — 2026-09-15
