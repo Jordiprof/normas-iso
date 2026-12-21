@@ -8,3 +8,4 @@ Cada archivo documenta una **decisión estructural** del kit: por qué se tomó,
 | [0002](0002-separacion-auditoria-cli.md) | Separar la lógica de auditoría de la CLI | Aceptada |
 | [0003](0003-clave-fernet-persistente.md) | Clave Fernet persistente por variable de entorno | Aceptada |
 | [0004](0004-perfiles-y-distribucion-multiagente.md) | Perfiles por proyecto (`kit-iso.toml`) y distribución multi-agente (AGENTS.md + Agent Skills) | Aceptada |
+| [0005](0005-servidor-mcp.md) | Servidor MCP de solo lectura sobre la misma lógica que la CLI | Aceptada |

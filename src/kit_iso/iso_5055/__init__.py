@@ -85,10 +85,26 @@ CATEGORIAS_ISO5055 = {
 }
 
 
+# `python -m bandit` pone el directorio de trabajo el primero en sys.path: si se audita desde
+# el propio proyecto, un `bandit.py` suyo se ejecutaría. Se quita antes de importar nada.
+_LANZAR_BANDIT = "import sys; sys.path.remove(''); from bandit.cli.main import main; main()"
+
+# Tests de bandit cuyo mensaje incluye el literal encontrado (la propia contraseña).
+_BANDIT_CON_SECRETO = frozenset({"B105", "B106", "B107"})
+
+
+def _descripcion(resultado: dict) -> str:
+    """Mensaje de bandit sin el valor del secreto detectado."""
+    texto = resultado.get("issue_text", "")
+    if resultado.get("test_id") in _BANDIT_CON_SECRETO:
+        return texto.split(":", 1)[0]
+    return texto
+
+
 def _ejecutar_bandit(directorio: str, excluir: list[str] | None) -> tuple[dict | None, str | None]:
     """Lanza bandit en JSON. Devuelve (datos, None) o (None, mensaje de error)."""
     # Con el intérprete actual: funciona aunque el venv no esté en el PATH.
-    comando = [sys.executable, "-m", "bandit", "-r", directorio, "-f", "json"]
+    comando = [sys.executable, "-c", _LANZAR_BANDIT, "-r", directorio, "-f", "json"]
     if excluir:
         comando += ["-x", ",".join(str(Path(directorio) / g) for g in excluir)]
     try:
@@ -97,6 +113,7 @@ def _ejecutar_bandit(directorio: str, excluir: list[str] | None) -> tuple[dict |
             capture_output=True,
             text=True,
             timeout=300,
+            stdin=subprocess.DEVNULL,  # heredarlo bloquea bajo un servidor MCP por stdio
             check=False,  # bandit devuelve exit 1 si encuentra issues (normal) — parseamos igualmente.
         )
     except subprocess.TimeoutExpired:
@@ -106,7 +123,7 @@ def _ejecutar_bandit(directorio: str, excluir: list[str] | None) -> tuple[dict |
     # Con muchos archivos bandit escribe una barra de progreso en stdout antes del JSON.
     inicio = proc.stdout.find("{")
     if inicio < 0:
-        # `python -m bandit` sin bandit instalado: exit 1 y stderr, sin JSON.
+        # Sin bandit instalado: exit 1 y stderr, sin JSON.
         detalle = (proc.stderr or "").strip().splitlines()[-1:] or ["sin salida"]
         return (
             None,
@@ -165,7 +182,7 @@ class AnalizadorISO5055:
                 {
                     "cwe": cwe,
                     "bandit_id": test_id,
-                    "descripcion": r.get("issue_text", ""),
+                    "descripcion": _descripcion(r),
                     "severidad": r.get("issue_severity", ""),
                     "archivo": r.get("filename", ""),
                     "linea": r.get("line_number", 0),

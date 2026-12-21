@@ -8,6 +8,7 @@ guarda junto a su justificación, para que quede escrito por qué cada módulo e
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -59,6 +60,10 @@ _IGNORAR_DIRS = {
     ".ruff_cache",
     "site-packages",
 }
+# Lo mismo, como globs para `excluir` (en la raíz y anidado).
+EXCLUSIONES_HABITUALES: tuple[str, ...] = tuple(
+    g for d in sorted(_IGNORAR_DIRS) for g in (f"{d}/*", f"*/{d}/*")
+)
 _ARCHIVOS_DEPS = (
     "pyproject.toml",
     "requirements.txt",
@@ -91,12 +96,38 @@ def indicadores(directorio: Path | str) -> Indicadores:
     textos: list[str] = []
     for nombre in _ARCHIVOS_DEPS:
         f = directorio / nombre
-        if f.is_file():
+        if f.is_file() and not es_enlace(f):
             textos.append(f.read_text(encoding="utf-8", errors="ignore").lower())
     ind.dependencias = "\n".join(textos)
 
     _recorrer(directorio, ind)
     return ind
+
+
+_REPARSE_JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
+
+
+def es_enlace(ruta: str | Path) -> bool:
+    """True si es enlace simbólico o junction de Windows (que `is_symlink` no reconoce)."""
+    try:
+        info = os.lstat(ruta)
+    except OSError:
+        return False
+    return os.path.islink(ruta) or getattr(info, "st_reparse_tag", 0) == _REPARSE_JUNCTION
+
+
+def enlaces_externos(directorio: Path, limite: Path) -> list[Path]:
+    """Enlaces bajo *directorio* cuyo destino real queda fuera de *limite*."""
+    externos = []
+    for actual, carpetas, archivos in os.walk(directorio):
+        enlaces = [n for n in carpetas if es_enlace(os.path.join(actual, n))]
+        carpetas[:] = [n for n in carpetas if n not in enlaces]
+        enlaces += [n for n in archivos if es_enlace(os.path.join(actual, n))]
+        for nombre in enlaces:
+            ruta = Path(actual, nombre)
+            if not Path(os.path.realpath(ruta)).is_relative_to(limite):
+                externos.append(ruta)
+    return externos
 
 
 def _recorrer(directorio: Path, ind: Indicadores) -> None:
@@ -110,6 +141,8 @@ def _recorrer(directorio: Path, ind: Indicadores) -> None:
         except OSError:
             continue
         for h in hijos:
+            if es_enlace(h):  # podría salir del proyecto o formar un ciclo
+                continue
             if h.is_dir():
                 if h.name not in _IGNORAR_DIRS and not h.name.startswith("."):
                     ind.directorios.add(h.name.lower())
@@ -228,14 +261,21 @@ def _detectar_datasets(ind: Indicadores) -> tuple[bool, str]:
 
 def _archivos_por_extension(directorio: Path, ext: str, limite: int) -> list[Path]:
     encontrados: list[Path] = []
-    for f in directorio.rglob(f"*{ext}"):
-        if any(
-            p in _IGNORAR_DIRS or p.startswith(".") for p in f.relative_to(directorio).parts[:-1]
-        ):
-            continue
-        encontrados.append(f)
-        if len(encontrados) >= limite:
-            break
+    for actual, carpetas, archivos in os.walk(directorio):
+        carpetas[:] = sorted(
+            c
+            for c in carpetas
+            if c not in _IGNORAR_DIRS
+            and not c.startswith(".")
+            and not es_enlace(os.path.join(actual, c))
+        )
+        for nombre in sorted(archivos):
+            ruta = Path(actual, nombre)
+            if ruta.suffix.lower() != ext or es_enlace(ruta):
+                continue
+            encontrados.append(ruta)
+            if len(encontrados) >= limite:
+                return encontrados
     return encontrados
 
 
@@ -434,10 +474,19 @@ def cargar(ruta: Path | str) -> Configuracion:
     )
 
 
-def localizar(directorio: Path | str) -> Path | None:
-    """Devuelve la ruta de `kit-iso.toml` buscando en *directorio* y sus padres (hasta 3)."""
+def carpeta_y_padres(directorio: Path, niveles: int, limite: Path | None = None) -> list[Path]:
+    """*directorio* y hasta *niveles* padres, sin subir por encima de *limite* si se indica."""
+    carpetas = [directorio, *directorio.parents[:niveles]]
+    return [c for c in carpetas if limite is None or c.is_relative_to(limite)]
+
+
+def localizar(directorio: Path | str, limite: Path | None = None) -> Path | None:
+    """Devuelve la ruta de `kit-iso.toml` buscando en *directorio* y sus padres (hasta 3).
+
+    Con *limite* (ruta resuelta) no se busca por encima de esa carpeta.
+    """
     actual = Path(directorio).resolve()
-    for candidato in (actual, *actual.parents[:3]):
+    for candidato in carpeta_y_padres(actual, 3, limite.resolve() if limite else None):
         f = candidato / NOMBRE_CONFIG
         if f.is_file():
             return f

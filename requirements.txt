@@ -1,4 +1,4 @@
-# Dependencias para DESARROLLAR el kit. Equivale a: pip install -e ".[dev,auditoria,demo]"
+# Dependencias para DESARROLLAR el kit. Equivale a: pip install -e ".[dev,auditoria,mcp,demo]"
 # Para USAR el kit en otro proyecto no hace falta este archivo (ver README → Instalación).
 
 # Runtime
@@ -9,6 +9,9 @@ tomli>=2.0.0; python_version < "3.11"
 # Extra [auditoria]: controles CWE y complejidad de `kit-iso auditar`
 bandit>=1.7.0
 radon>=6.0.0
+
+# Extra [mcp]: servidor `kit-iso-mcp`
+mcp>=1.30,<2
 
 # Extra [bd]: drivers de BaseDatosSegura
 psycopg2-binary>=2.9.0

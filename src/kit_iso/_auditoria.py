@@ -4,9 +4,10 @@ import ast
 from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from fnmatch import fnmatch
+from glob import escape
 from pathlib import Path
 
-from kit_iso import __version__
+from kit_iso import __version__, perfiles
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -98,6 +99,13 @@ def _control_secretos(directorio: Path, excluir: list[str] | None = None) -> dic
         }
 
 
+def _ruta_relativa(archivo: str, directorio: Path) -> str:
+    ruta = Path(archivo)
+    if ruta.is_relative_to(directorio):
+        return ruta.relative_to(directorio).as_posix()
+    return ruta.name
+
+
 def _control_cwe(directorio: Path, excluir: list[str] | None = None) -> dict:
     """ISO/IEC 5055 — Debilidades CWE detectadas via bandit."""
     try:
@@ -105,7 +113,8 @@ def _control_cwe(directorio: Path, excluir: list[str] | None = None) -> dict:
 
         resultado = AnalizadorISO5055().analizar_directorio(str(directorio), excluir)
         hallazgos = [
-            f"{h['cwe']} — {h['descripcion'][:60]} ({Path(h['archivo']).name}:{h['linea']})"
+            f"{h['cwe']} — {h['descripcion'][:60]} "
+            f"({_ruta_relativa(h['archivo'], directorio)}:{h['linea']})"
             for h in resultado["hallazgos_cwe"]
         ]
         control = {
@@ -201,9 +210,9 @@ def _control_pii(directorio: Path, excluir: list[str] | None = None) -> dict:
         }
 
 
-def _control_cra(directorio: Path) -> dict:
+def _control_cra(directorio: Path, limite: Path | None = None) -> dict:
     """CRA Art. 14 + ISO 29147 — Artefactos de divulgación."""
-    buscar_en = [directorio, directorio.parent, directorio.parent.parent]
+    buscar_en = perfiles.carpeta_y_padres(directorio, 2, limite)
 
     def existe(nombre: str) -> bool:
         return any((d / nombre).exists() for d in buscar_en)
@@ -293,6 +302,9 @@ _CONTROLES: tuple[tuple[str, str, str, Callable[..., dict]], ...] = (
 )
 
 MODULOS_AUDITABLES: tuple[str, ...] = tuple(m for m, *_ in _CONTROLES)
+CONTROLES_POR_MODULO: dict[str, list[dict[str, str]]] = {
+    m: [{"norma": norma, "control": nombre}] for m, norma, nombre, _ in _CONTROLES
+}
 
 
 def _omitido(modulo: str, norma: str, nombre: str) -> dict:
@@ -307,14 +319,27 @@ def _omitido(modulo: str, norma: str, nombre: str) -> dict:
 
 
 def _ejecutar_control(
-    fn: Callable[..., dict], directorio: Path, umbral: int, excluir: list[str] | None
+    fn: Callable[..., dict],
+    directorio: Path,
+    umbral: int,
+    excluir: list[str] | None,
+    limite: Path | None,
 ) -> dict:
     """Cada control tiene su propia firma; aquí se centraliza el despacho."""
     if fn is _control_complejidad:
         return fn(directorio, umbral, excluir)
     if fn is _control_cra:
-        return fn(directorio)
+        return fn(directorio, limite)
     return fn(directorio, excluir)
+
+
+def _globs_externos(directorio: Path, limite: Path) -> list[str]:
+    """Globs de exclusión para los enlaces que apuntan fuera de *limite*."""
+    globs = []
+    for enlace in perfiles.enlaces_externos(directorio, limite):
+        rel = escape(enlace.relative_to(directorio).as_posix())
+        globs += [rel, f"{rel}/*"]
+    return globs
 
 
 def _resumen(controles: list[dict]) -> dict:
@@ -333,6 +358,7 @@ def ejecutar_auditoria(
     umbral_complejidad: int = 10,
     excluir: list[str] | None = None,
     modulos: Iterable[str] | None = None,
+    limite: Path | str | None = None,
 ) -> dict:
     """Ejecuta los controles automatizados sobre *directorio*.
 
@@ -346,10 +372,12 @@ def ejecutar_auditoria(
             de módulos no activos se registran con estado ``"omitido"``: siguen en el informe
             para que quede constancia de que no aplican, pero no cuentan como fallo.
             ``None`` ejecuta todos.
+        limite: carpeta de la que no se sale: ni se buscan artefactos en padres por encima de
+            ella ni se siguen enlaces que apunten fuera. ``None`` mantiene la búsqueda en padres.
 
     Returns:
         {
-            "version_kit": "1.1.0",
+            "version_kit": "1.2.0",
             "timestamp": "2026-09-15T...",
             "directorio": "/ruta/absoluta",
             "modulos": ["calidad", "seguridad", ...],
@@ -361,13 +389,16 @@ def ejecutar_auditoria(
     """
     directorio = Path(directorio).resolve()
     activos = None if modulos is None else set(modulos)
+    if limite is not None:
+        limite = Path(limite).resolve()
+        excluir = [*(excluir or []), *_globs_externos(directorio, limite)]
 
     controles = []
     for modulo, norma, nombre, fn in _CONTROLES:
         if activos is not None and modulo not in activos:
             controles.append(_omitido(modulo, norma, nombre))
             continue
-        resultado = _ejecutar_control(fn, directorio, umbral_complejidad, excluir)
+        resultado = _ejecutar_control(fn, directorio, umbral_complejidad, excluir, limite)
         resultado["modulo"] = modulo
         controles.append(resultado)
 
@@ -379,6 +410,39 @@ def ejecutar_auditoria(
         "resumen": _resumen(controles),
         "controles": controles,
     }
+
+
+def auditar_proyecto(
+    directorio: Path | str,
+    ruta_config: Path | None = None,
+    cfg: perfiles.Configuracion | None = None,
+    umbral_complejidad: int | None = None,
+    excluir: list[str] | None = None,
+    modulos: Iterable[str] | None = None,
+    limite: Path | None = None,
+) -> dict:
+    """Audita con la configuración de `kit-iso.toml`; los argumentos explícitos prevalecen.
+
+    Es la entrada común de la CLI y del servidor MCP. Al resultado de `ejecutar_auditoria`
+    le añade ``config`` y ``pendientes`` cuando hay configuración.
+    """
+    if cfg is not None:
+        umbral_complejidad = (
+            cfg.umbral_complejidad if umbral_complejidad is None else umbral_complejidad
+        )
+        excluir = excluir or cfg.excluir
+        modulos = cfg.modulos if modulos is None else modulos
+    resultados = ejecutar_auditoria(
+        directorio,
+        umbral_complejidad=10 if umbral_complejidad is None else umbral_complejidad,
+        excluir=excluir or None,
+        modulos=modulos,
+        limite=limite,
+    )
+    if cfg is not None:
+        resultados["config"] = str(ruta_config)
+        resultados["pendientes"] = cfg.pendientes
+    return resultados
 
 
 def generar_markdown(resultados: dict) -> str:

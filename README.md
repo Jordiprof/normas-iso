@@ -1,7 +1,7 @@
 # kit-iso — Cumplimiento normativo como código
 
 [![CI](https://github.com/Jordiprof/Normas-ISO/actions/workflows/ci.yml/badge.svg)](https://github.com/Jordiprof/Normas-ISO/actions/workflows/ci.yml)
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.0-blue)](CHANGELOG.md)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.2.0-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![Licencia](https://img.shields.io/badge/licencia-propietaria-red)](LICENSE)
 
@@ -17,6 +17,7 @@ Se instala en **cualquier proyecto** con una línea, decide **qué normas aplica
 
 - [Instalación en tu proyecto](#instalación-en-tu-proyecto)
 - [Uso con agentes de IA](#uso-con-agentes-de-ia)
+- [Servidor MCP](#servidor-mcp)
 - [Triaje y `kit-iso.toml`](#triaje-y-kit-isotoml)
 - [CLI](#cli)
 - [Integración continua](#integración-continua)
@@ -32,12 +33,12 @@ Se instala en **cualquier proyecto** con una línea, decide **qué normas aplica
 **Requisitos:** Python 3.10 o superior.
 
 ```bash
-pip install "kit-iso[auditoria] @ git+https://github.com/Jordiprof/Normas-ISO.git@v1.1.0"
+pip install "kit-iso[auditoria] @ git+https://github.com/Jordiprof/Normas-ISO.git@v1.2.0"
 ```
 
-Fija siempre un tag (`@v1.1.0`): así cada proyecto actualiza cuando decide.
+Fija siempre un tag (`@v1.2.0`): así cada proyecto actualiza cuando decide.
 
-> El repositorio es **privado**: `pip` clona con tus credenciales de git. Basta con tener sesión en GitHub CLI (`gh auth login` y `gh auth setup-git`) o un token con permiso `repo` en el gestor de credenciales.
+> El repositorio es público, pero la [licencia](LICENSE) es propietaria: usarlo requiere autorización escrita del autor.
 
 **Desde una copia local** del kit (sin pasar por GitHub; con `-e` los cambios que hagas en el kit se reflejan al instante):
 
@@ -50,6 +51,7 @@ Extras disponibles:
 | Extra | Instala | Cuándo |
 |---|---|---|
 | `auditoria` | `bandit`, `radon` | Para `kit-iso auditar` (controles CWE y complejidad). Recomendado. |
+| `mcp` | `mcp` | Para el [servidor MCP](#servidor-mcp) `kit-iso-mcp`. |
 | `bd` | `psycopg2-binary`, `mysql-connector-python` | Solo si usas `BaseDatosSegura`. |
 
 Después, en la raíz del proyecto:
@@ -102,6 +104,68 @@ kit-iso skill --global --agentes claude,codex
 
 ---
 
+## Servidor MCP
+
+`kit-iso-mcp` ofrece el kit como herramientas [MCP](https://modelcontextprotocol.io) por stdio, para que cualquier agente compatible audite un proyecto sin lanzar comandos.
+
+```bash
+pip install "kit-iso[auditoria,mcp] @ git+https://github.com/Jordiprof/Normas-ISO.git@v1.2.0"
+```
+
+| Tipo | Nombre | Qué hace |
+|---|---|---|
+| Tool | `triaje(ruta)` | Qué normas aplican y por qué, según `kit-iso.toml`. Si no existe, propone con evidencia y `confirmado: false`. |
+| Tool | `auditar(ruta, modulos?, max_hallazgos?)` | Ejecuta los controles y devuelve en JSON norma, estado y hallazgos. |
+| Tool | `generar_sbom(ruta)` | SBOM CycloneDX 1.5 de las dependencias Python declaradas (no las transitivas). |
+| Resource | `kit-iso://catalogo` | Todas las normas y controles, y cuándo aplica cada uno. |
+| Prompt | `revisar-cumplimiento` | Guía al agente: triaje, confirmación, auditoría, revisión manual e informe. |
+
+**Qué comprueba y qué no.** Los seis controles de la [tabla de la CLI](#controles-automatizados) son automáticos. ISO 9241, 25012, 42001, 23894, el AI Act y el acceso a base de datos no lo son: si están activos aparecen en `revision_manual`, con las clases y puntos que hay que revisar, y nunca como superados.
+
+**Seguridad.** Solo lee: no escribe en el proyecto. No sale de la carpeta indicada en `--raiz` (por defecto, la actual), tampoco a través de `..` o de enlaces. Los hallazgos dan archivo y tipo de secreto, no su valor.
+
+### Configuración
+
+Los ejemplos suponen que `kit-iso-mcp` está en el `PATH`. Si lo instalaste en un entorno virtual, pon la ruta completa al ejecutable, o al Python del entorno con los argumentos `-m kit_iso.mcp_servidor`.
+
+**Claude Code** — en la raíz del proyecto (crea `.mcp.json`, que se puede commitear):
+
+```bash
+claude mcp add --scope project kit-iso -- kit-iso-mcp --raiz .
+```
+
+El prompt queda como comando `/mcp__kit-iso__revisar-cumplimiento`.
+
+**Cursor** — `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "kit-iso": {
+      "command": "kit-iso-mcp",
+      "args": ["--raiz", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+**OpenCode** — `opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "kit-iso": {
+      "type": "local",
+      "command": ["kit-iso-mcp", "--raiz", "."],
+      "enabled": true
+    }
+  }
+}
+```
+
+---
+
 ## Triaje y `kit-iso.toml`
 
 No todos los proyectos necesitan todas las normas. Auditar accesibilidad en una CLI sin HTML, o el CRA en un script interno, produce fallos que no significan nada y acaban ignorándose. El triaje lo evita:
@@ -121,7 +185,7 @@ La heurística **propone**; la persona (o el agente, pidiendo confirmación) **d
 
 ```toml
 [kit-iso]
-version = "1.1.0"
+version = "1.2.0"
 perfil = "personalizado"
 modulos = ["seguridad", "calidad", "iso_5055", "accesibilidad", "usabilidad", "privacidad"]
 pendientes = []
@@ -166,7 +230,7 @@ Los controles de módulos no activos aparecen como **omitidos**: quedan en el in
 ### Informe (el kit auditándose a sí mismo)
 
 ```markdown
-# Informe de Auditoría — kit-iso v1.1.0
+# Informe de Auditoría — kit-iso v1.2.0
 
 | Norma | Control | Estado |
 |-------|---------|--------|
@@ -192,13 +256,13 @@ Los controles de módulos no activos aparecen como **omitidos**: quedan en el in
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: Jordiprof/Normas-ISO@v1.1.0
+- uses: Jordiprof/Normas-ISO@v1.2.0
   with:
     directorio: .          # opcional
     argumentos: ""         # flags extra para `kit-iso auditar`
 ```
 
-La action instala el kit (misma versión que el tag), ejecuta `kit-iso auditar`, vuelca el informe en el resumen del job y lo sube como artefacto. Falla el job si hay controles fallidos. Usa `github.token` para clonar el kit (repositorio privado); para que otros repositorios del mismo propietario puedan invocarla, en *Settings → Actions → General* de `Normas-ISO` debe estar activado el acceso desde repositorios del propietario.
+La action instala el kit (misma versión que el tag), ejecuta `kit-iso auditar`, vuelca el informe en el resumen del job y lo sube como artefacto. Falla el job si hay controles fallidos.
 
 ---
 
@@ -269,7 +333,7 @@ Si la clave se pierde, los datos cifrados son irrecuperables; si se expone, rót
 git clone https://github.com/Jordiprof/Normas-ISO.git
 cd Normas-ISO
 python -m venv venv && source venv/bin/activate   # Windows: .\venv\Scripts\Activate.ps1
-pip install -e ".[dev,auditoria]"
+pip install -e ".[dev,auditoria,mcp]"
 pytest pruebas/ -v
 kit-iso auditar .        # el kit se audita con su propio kit-iso.toml
 ```
@@ -279,6 +343,8 @@ Normas-ISO/
 ├── src/kit_iso/
 │   ├── cli.py                 # init · auditar · skill
 │   ├── _auditoria.py          # controles y consolidación del informe
+│   ├── mcp_servidor.py        # servidor MCP (stdio, solo lectura)
+│   ├── catalogo.py            # normas y controles: automatizados, manuales y pendientes
 │   ├── perfiles.py            # triaje, perfiles y kit-iso.toml
 │   ├── instalador.py          # skill, AGENTS.md, CLAUDE.md, workflow
 │   ├── recursos/              # SKILL.md, bloque AGENTS.md y plantilla de CI (package-data)
@@ -293,13 +359,13 @@ Normas-ISO/
 └── CHANGELOG.md
 ```
 
-La suite tiene **249 tests** (pytest 8, Python 3.10–3.13); los que dependen de `argon2-cffi`, `bcrypt` o `radon` se saltan si no están instalados. CI en GitHub Actions: `ruff`, `black`, `bandit`, `pip-audit`, `mypy`, `pytest`, autoauditoría y prueba de la action. Convenciones de trabajo en [GUARDARRAILES.md](GUARDARRAILES.md); decisiones estructurales en [documentacion/adr/](documentacion/adr/README.md).
+La suite tiene **305 tests** (pytest 8, Python 3.10–3.13); los que dependen de `argon2-cffi`, `bcrypt`, `radon` o `mcp` se saltan si no están instalados. CI en GitHub Actions: `ruff`, `black`, `bandit`, `pip-audit`, `mypy`, `pytest`, autoauditoría y prueba de la action. Convenciones de trabajo en [GUARDARRAILES.md](GUARDARRAILES.md); decisiones estructurales en [documentacion/adr/](documentacion/adr/README.md).
 
 ---
 
 ## Hoja de ruta
 
-Versión actual: **1.1.0** (septiembre 2026). Historial completo en [CHANGELOG.md](CHANGELOG.md).
+Versión actual: **1.2.0** (diciembre 2026). Historial completo en [CHANGELOG.md](CHANGELOG.md).
 
 Siguiente fase (pendiente, sin fecha):
 

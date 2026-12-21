@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from kit_iso import __version__, instalador, perfiles
-from kit_iso._auditoria import ejecutar_auditoria, generar_markdown
+from kit_iso._auditoria import auditar_proyecto, generar_markdown
 
 
 def _print(texto: str) -> None:
@@ -183,21 +183,13 @@ def cmd_auditar(args: argparse.Namespace) -> None:
 
     ruta_cfg, cfg = _cargar_config(directorio, args.config)
 
-    # Flags explícitos de la CLI tienen prioridad sobre el toml.
-    umbral = args.umbral_complejidad
-    if umbral is None:
-        umbral = cfg.umbral_complejidad if cfg else 10
-    excluir = args.excluir or (cfg.excluir if cfg else None) or None
-
-    resultados = ejecutar_auditoria(
+    resultados = auditar_proyecto(
         directorio,
-        umbral_complejidad=umbral,
-        excluir=excluir,
-        modulos=cfg.modulos if cfg else None,
+        ruta_cfg,
+        cfg,
+        umbral_complejidad=args.umbral_complejidad,
+        excluir=args.excluir,
     )
-    if cfg is not None:
-        resultados["config"] = str(ruta_cfg)
-        resultados["pendientes"] = cfg.pendientes
 
     _emitir(resultados, args.formato, args.salida)
     sys.exit(1 if resultados["resumen"]["fallidos"] > 0 else 0)

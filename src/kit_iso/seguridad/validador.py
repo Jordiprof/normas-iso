@@ -42,9 +42,11 @@ class ValidadorSeguridad:
             valor = match.group().strip("'\"")
             entropia = self._entropia_shannon(valor)
             if entropia >= self.umbral_entropia:
+                # Se da la línea, nunca el valor: el informe acaba en logs, CI o en un modelo.
+                linea = contenido_codigo.count("\n", 0, match.start()) + 1
                 hallazgos.append(
                     f"RIESGO ISO 27001: cadena de alta entropía "
-                    f"({entropia:.2f} bits/char): '{valor[:20]}...'"
+                    f"({entropia:.2f} bits/char, {len(valor)} caracteres) en la línea {linea}"
                 )
 
         return hallazgos

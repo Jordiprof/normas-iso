@@ -25,7 +25,7 @@ jobs:
         # setuptools/pip del runner pueden traer CVEs conocidos: se actualizan antes de auditar.
         run: |
           pip install --upgrade pip setuptools
-          pip install -e ".[dev,auditoria]"
+          pip install -e ".[dev,auditoria,mcp]"
 
       - name: Linter (ruff)
         run: ruff check src/ pruebas/

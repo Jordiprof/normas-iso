@@ -5,6 +5,33 @@ Versionado: [Semantic Versioning 2.0.0](https://semver.org/lang/es/)
 
 ---
 
+## [1.2.0] — sin publicar
+
+Servidor MCP: cualquier agente compatible puede auditar un proyecto con el kit. Decisión de diseño en [ADR 0005](documentacion/adr/0005-servidor-mcp.md).
+
+### Añadido
+
+- **`kit-iso-mcp`** (extra `[mcp]`): servidor MCP por stdio, de solo lectura y limitado a `--raiz`. Tools `triaje`, `auditar` y `generar_sbom`, recurso `kit-iso://catalogo` y prompt `revisar-cumplimiento`.
+- **`kit_iso.catalogo`**: normas y controles del kit, separando los automatizados de los que exigen revisión manual.
+- `ejecutar_auditoria(limite=...)` y `perfiles.localizar(limite=...)`: no buscan por encima de esa carpeta ni siguen enlaces hacia fuera.
+
+### Seguridad
+
+- **Auditar un proyecto podía ejecutar código suyo**: lanzado desde la raíz del proyecto, `python -m bandit` importaba antes un `bandit.py` o `argparse.py` del directorio de trabajo.
+- **Los informes ya no incluyen secretos**: el hallazgo de alta entropía mostraba 20 caracteres del valor (ahora da la línea y la longitud) y el de bandit, la contraseña encontrada.
+
+### Corregido
+
+- **SBOM desde `pyproject.toml`**: trataba cada línea del archivo como un componente. Ahora lee `[project]` (PEP 621), con los extras como `scope: optional`.
+- **SBOM y rangos**: `>=41.0.0` ya no aparece como versión ni en el `purl`. Solo las versiones fijadas con `==` llevan `version`; el rango queda en la propiedad `kit-iso:rango`. Se interpretan marcadores, extras, hashes y comentarios, y lo no resuelto se anota en `metadata.properties`.
+- bandit ya no hereda stdin: se bloqueaba bajo un servidor MCP en Windows.
+
+### Cambiado
+
+- Los hallazgos CWE dan la ruta relativa del archivo, no solo su nombre.
+- `kit-iso init --detectar` no sigue enlaces simbólicos ni junctions.
+- README: el repositorio es público (decía privado).
+
 ## [1.1.0] — 2026-09-15
 
 El kit pasa de repositorio aislado a **herramienta instalable en cualquier proyecto** y usable desde **cualquier agente de IA** (Claude Code, Codex, Cursor, OpenCode, Antigravity). Decisión de diseño en [ADR 0004](documentacion/adr/0004-perfiles-y-distribucion-multiagente.md).
