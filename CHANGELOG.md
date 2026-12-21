@@ -5,7 +5,7 @@ Versionado: [Semantic Versioning 2.0.0](https://semver.org/lang/es/)
 
 ---
 
-## [1.2.0] — sin publicar
+## [1.2.0] — 2026-12-22
 
 Servidor MCP: cualquier agente compatible puede auditar un proyecto con el kit. Decisión de diseño en [ADR 0005](documentacion/adr/0005-servidor-mcp.md).
 
