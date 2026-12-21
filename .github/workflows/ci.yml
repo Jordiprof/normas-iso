@@ -36,7 +36,7 @@ jobs:
         run: ruff check src/ pruebas/
 
       - name: Formato (black)
-        run: black --check src/ pruebas/
+        run: black --check --diff src/ pruebas/
 
       - name: Análisis de seguridad (bandit)
         run: bandit -r src/ -ll

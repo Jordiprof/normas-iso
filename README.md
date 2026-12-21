@@ -124,6 +124,8 @@ pip install "kit-iso[auditoria,mcp] @ git+https://github.com/Jordiprof/Normas-IS
 
 **Seguridad.** Solo lee: no escribe en el proyecto. No sale de la carpeta indicada en `--raiz` (por defecto, la actual), tampoco a través de `..` o de enlaces. Los hallazgos dan archivo y tipo de secreto, no su valor. Un `.bandit` del proyecto no se obedece, y las exclusiones de `kit-iso.toml`, los enlaces no seguidos y los `nosec` quedan declarados en la respuesta. Audita proyectos desconocidos con la misma cautela con la que los abrirías.
 
+**Pruébalo** con el proyecto de [ejemplos/demo_mcp](ejemplos/demo_mcp/README.md), que trae fallos a propósito y un guion.
+
 ### Configuración
 
 Los ejemplos suponen que `kit-iso-mcp` está en el `PATH`. Si lo instalaste en un entorno virtual, pon la ruta completa al ejecutable, o al Python del entorno con los argumentos `-I -m kit_iso.mcp_servidor`. No quites `-I`: sin él, Python importaría antes los módulos que haya en la carpeta del proyecto.
