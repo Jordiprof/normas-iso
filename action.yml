@@ -11,42 +11,45 @@ inputs:
   directorio:
     description: Directorio a auditar (relativo a la raíz del repositorio).
     default: "."
-  version:
-    description: Tag o rama de kit-iso a instalar. Por defecto, la misma ref con la que se invoca la action.
-    default: ""
   python-version:
     description: Versión de Python.
     default: "3.12"
   argumentos:
     description: Flags extra para `kit-iso auditar` (p. ej. `--excluir "ejemplos/*"`).
     default: ""
-  token:
-    description: Token con lectura del repositorio kit-iso (necesario si es privado). Por defecto, el del job.
-    default: ${{ github.token }}
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: ${{ inputs.python-version }}
 
     - name: Instalar kit-iso
       shell: bash
-      run: |
-        REF="${{ inputs.version }}"
-        if [ -z "$REF" ]; then REF="${{ github.action_ref }}"; fi
-        pip install --quiet "kit-iso[auditoria] @ git+https://x-access-token:${{ inputs.token }}@github.com/Jordiprof/Normas-ISO.git@${REF}"
+      # El código de la propia action: exactamente la ref que fija el proyecto, sin credenciales.
+      run: pip install --quiet "${GITHUB_ACTION_PATH}[auditoria]"
 
     - name: Auditar
       shell: bash
+      # Los inputs llegan por variables: interpolarlos en el script permitiría inyectar comandos.
+      env:
+        DIRECTORIO: ${{ inputs.directorio }}
+        ARGUMENTOS: ${{ inputs.argumentos }}
       run: |
-        kit-iso auditar "${{ inputs.directorio }}" --salida informe-kit-iso.md ${{ inputs.argumentos }} \
-          || { echo "::error::kit-iso: hay controles fallidos (ver informe-kit-iso.md)"; STATUS=1; }
-        cat informe-kit-iso.md >> "$GITHUB_STEP_SUMMARY"
-        exit ${STATUS:-0}
+        STATUS=0
+        python - <<'PY_KIT' || STATUS=$?
+        import os, shlex, subprocess, sys
+        orden = ["kit-iso", "auditar", os.environ["DIRECTORIO"], "--salida", "informe-kit-iso.md"]
+        sys.exit(subprocess.run([*orden, *shlex.split(os.environ["ARGUMENTOS"])]).returncode)
+        PY_KIT
+        if [ "$STATUS" -ne 0 ]; then
+          echo "::error::kit-iso: hay controles fallidos (ver informe-kit-iso.md)"
+        fi
+        if [ -f informe-kit-iso.md ]; then cat informe-kit-iso.md >> "$GITHUB_STEP_SUMMARY"; fi
+        exit "$STATUS"
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       if: always()
       with:
         name: informe-kit-iso

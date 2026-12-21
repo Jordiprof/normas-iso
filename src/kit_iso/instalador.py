@@ -60,6 +60,14 @@ def texto_workflow(version: str | None = None) -> str:
     return _recurso("workflow.yml").replace("__VERSION__", version or f"v{__version__}")
 
 
+def _escribir(destino: Path, texto: str, base: Path) -> None:
+    """Escribe en *destino* solo si, resueltos los enlaces, sigue dentro de *base*."""
+    if not destino.resolve().is_relative_to(base.resolve()):
+        raise ValueError(f"'{destino}' es un enlace hacia fuera de '{base}': no se escribe.")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(texto, encoding="utf-8")
+
+
 # ── Skill ─────────────────────────────────────────────────────────────────────
 
 
@@ -75,9 +83,8 @@ def instalar_skill(raiz: Path, agentes: list[str], *, global_: bool = False) -> 
         if destino not in destinos:
             destinos.append(destino)
     for destino in destinos:
-        destino.parent.mkdir(parents=True, exist_ok=True)
         if not destino.exists() or destino.read_text(encoding="utf-8") != contenido:
-            destino.write_text(contenido, encoding="utf-8")
+            _escribir(destino, contenido, Path.home() if global_ else raiz)
         escritas.append(destino)
     return escritas
 
@@ -104,7 +111,7 @@ def instalar_agents_md(raiz: Path) -> Path:
     actual = ruta.read_text(encoding="utf-8") if ruta.exists() else ""
     nuevo = insertar_bloque(actual, bloque_agents_md())
     if nuevo != actual:
-        ruta.write_text(nuevo, encoding="utf-8")
+        _escribir(ruta, nuevo, raiz)
     return ruta
 
 
@@ -113,11 +120,11 @@ def instalar_claude_md(raiz: Path) -> Path:
     ruta = raiz / "CLAUDE.md"
     linea = "@AGENTS.md"
     if not ruta.exists():
-        ruta.write_text(f"{linea}\n", encoding="utf-8")
+        _escribir(ruta, f"{linea}\n", raiz)
         return ruta
     actual = ruta.read_text(encoding="utf-8")
     if not any(ln.strip() == linea for ln in actual.splitlines()):
-        ruta.write_text(actual.rstrip("\n") + f"\n\n{linea}\n", encoding="utf-8")
+        _escribir(ruta, actual.rstrip("\n") + f"\n\n{linea}\n", raiz)
     return ruta
 
 
@@ -128,6 +135,5 @@ def instalar_workflow(raiz: Path, *, forzar: bool = False) -> Path | None:
     ruta = raiz / ".github" / "workflows" / "kit-iso.yml"
     if ruta.exists() and not forzar:
         return None
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(texto_workflow(), encoding="utf-8")
+    _escribir(ruta, texto_workflow(), raiz)
     return ruta

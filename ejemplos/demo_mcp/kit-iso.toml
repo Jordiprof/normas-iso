@@ -1,0 +1,16 @@
+[kit-iso]
+version = "1.2.0"
+perfil = "personalizado"
+modulos = ["seguridad", "calidad", "iso_5055", "accesibilidad", "usabilidad", "privacidad", "base_datos", "cra"]
+pendientes = []
+umbral_complejidad = 10
+excluir = []
+
+[kit-iso.triaje]
+web = { valor = true, justificacion = "index.html y flask" }
+base_datos = { valor = true, justificacion = "consultas a sqlite3 en app.py" }
+datos_personales = { valor = true, justificacion = "busca clientes por nombre y pide email" }
+ia = { valor = false, justificacion = "sin librerías de IA" }
+producto = { valor = true, justificacion = "se entrega a clientes" }
+datasets = { valor = false, justificacion = "sin datasets" }
+sector_publico = { valor = false, justificacion = "confirmado: no es sector público" }

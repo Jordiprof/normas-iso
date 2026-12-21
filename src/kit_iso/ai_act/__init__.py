@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import ClassVar
 
@@ -147,7 +147,7 @@ class TransparenciaIA:
             "contenido": contenido,
             "ia_generado": True,
             "norma": "AI Act art. 50.2",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "metadata": metadata or {},
         }
 
@@ -165,7 +165,7 @@ class TransparenciaIA:
             f"Sistema: {descripcion_sistema}\n"
             f"Tareas asistidas:\n{tareas_fmt}\n"
             f"Modalidad: {supervision}\n"
-            f"Fecha: {datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+            f"Fecha: {datetime.now(UTC).strftime('%Y-%m-%d')}"
         )
 
 
@@ -179,7 +179,7 @@ class EntradaDecision:
     input_hash: str  # SHA-256 del input — nunca el dato en claro
     output_resumen: str  # Descripción de la decisión (sin datos personales)
     confianza: float | None  # Score 0-1 si el modelo lo expone
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     sistema_id: str = ""
     supervisado_por_humano: bool = False
 
@@ -265,7 +265,7 @@ class DocumentacionTecnicaAnexoIV:
             f"**Sistema:** {datos.get('nombre_sistema', '[COMPLETAR]')}  ",
             f"**Versión:** {datos.get('version', '[COMPLETAR]')}  ",
             f"**Proveedor:** {datos.get('proveedor', '[COMPLETAR]')}  ",
-            f"**Fecha:** {datetime.now(timezone.utc).strftime('%Y-%m-%d')}  ",
+            f"**Fecha:** {datetime.now(UTC).strftime('%Y-%m-%d')}  ",
             "",
         ]
         for num, titulo in self.SECCIONES:

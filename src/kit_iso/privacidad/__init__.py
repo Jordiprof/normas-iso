@@ -7,7 +7,7 @@ from typing import ClassVar
 # ── Patrones PII (ISO 27701 + GDPR Art. 4) ───────────────────────────────────
 
 _PATRONES_PII: dict[str, str] = {
-    "email": r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b",
+    "email": r"\b[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}\b",
     "telefono_es": r"\b(?:\+34|0034\s?)?[6789]\d{2}[\s\-]?\d{3}[\s\-]?\d{3}\b",
     "tarjeta_credito": r"\b(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|3[47]\d{13}|6(?:011|5\d{2})\d{12})\b",
     "dni_es": r"\b\d{8}[A-HJ-NP-TV-Z]\b",
@@ -62,6 +62,8 @@ class DetectorPII:
 
     @staticmethod
     def _enmascarar(valor: str, tipo: str) -> str:
+        if tipo == "password_log":
+            return "***"
         if tipo == "email":
             partes = valor.split("@")
             return (partes[0][0] + "***@" + partes[1]) if len(partes) == 2 else "***"
@@ -85,8 +87,10 @@ class EnmascaradorLogs:
         limpio = em.enmascarar("Usuario juan@empresa.com inició sesión desde 192.168.1.5")
         # → "Usuario [EMAIL] inició sesión desde [IP_PRIVADA]"
 
-        # O como filtro de logging:
-        logging.getLogger().addFilter(em.crear_filtro_logging())
+        # O como filtro de logging. Se añade al handler, no al logger: los filtros de un
+        # logger no se aplican a lo que le llega de sus hijos.
+        manejador = logging.StreamHandler()
+        manejador.addFilter(em.crear_filtro_logging())
     """
 
     def __init__(self, detector: DetectorPII | None = None):
@@ -101,12 +105,17 @@ class EnmascaradorLogs:
         return resultado
 
     def crear_filtro_logging(self) -> logging.Filter:
-        """Devuelve un ``logging.Filter`` que enmascara PII en todos los registros."""
+        """Devuelve un ``logging.Filter`` que enmascara PII en mensaje, argumentos y trazas."""
         enmascarador = self
 
         class FiltroAntiPII(logging.Filter):
             def filter(self, record: logging.LogRecord) -> bool:
-                record.msg = enmascarador.enmascarar(str(record.msg))
+                record.msg = enmascarador.enmascarar(record.getMessage())
+                record.args = ()
+                if record.exc_info and not record.exc_text:
+                    record.exc_text = logging.Formatter().formatException(record.exc_info)
+                if record.exc_text:
+                    record.exc_text = enmascarador.enmascarar(record.exc_text)
                 return True
 
         return FiltroAntiPII()

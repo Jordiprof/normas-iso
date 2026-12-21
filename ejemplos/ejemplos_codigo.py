@@ -49,7 +49,7 @@ def cargar_config_bd() -> dict:
 
 app = FastAPI(
     title="Kit Cumplimiento ISO — Demo",
-    description="API de ejemplo que integra todos los módulos del kit",
+    description="API de ejemplo, sin autenticación: solo para uso local",
     version="0.1.0"
 )
 
@@ -98,7 +98,7 @@ def demo_almacenar(dato: str):
     except EnvironmentError as e:
         # Error de configuración — problema del servidor, no del usuario
         logger.error(f"Error de configuración: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Error de configuración del servidor")
 
     except ValueError as e:
         # Error de validación — problema del input del usuario

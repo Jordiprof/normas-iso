@@ -1,11 +1,79 @@
 """Cyber Resilience Act (CRA, Reg. EU 2024/2847) + ISO 29147/30111 — SBOM, divulgación de vulnerabilidades, secure-by-design."""
 
 import json
-from datetime import datetime, timedelta, timezone
+import re
+import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 
+from kit_iso._archivos import leer, limpiar
+
 # ── SBOM (CRA Art. 13.5) ──────────────────────────────────────────────────────
+
+
+# Nombre, extras y especificador de una dependencia PEP 508; el marcador (`; ...`) se descarta.
+_DEPENDENCIA = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*([^;]*)")
+_ESPECIFICADOR = re.compile(r"\(?\s*[=~!<>][A-Za-z0-9.*+!_=~<>,\s-]{0,120}\)?")
+_VERSION_EXACTA = re.compile(r"={2,3}\s*([A-Za-z0-9.!+_-]+)")
+
+
+def _componente(nombre: str, version: str | None, rango: str = "", opcional: bool = False) -> dict:
+    """Componente CycloneDX. Sin versión exacta no se inventa: el rango va en `properties`."""
+    purl = "pkg:pypi/" + re.sub(r"[-_.]+", "-", nombre).lower()
+    comp: dict = {"type": "library", "name": nombre}
+    if version:
+        comp["version"] = version
+        purl += f"@{version}"
+    comp["purl"] = purl
+    if opcional:
+        comp["scope"] = "optional"
+    if rango and not version:
+        comp["properties"] = [{"name": "kit-iso:rango", "value": rango}]
+    return comp
+
+
+def _parsear_dependencia(texto: str, opcional: bool = False) -> dict | None:
+    """Convierte ``nombre[extra]>=1.0; marcador`` en componente; None si no es una dependencia."""
+    m = _DEPENDENCIA.fullmatch(texto.split(";", 1)[0].strip())
+    if not m:
+        return None
+    nombre, espec = m.group(1), m.group(2).strip()
+    if espec.startswith("@"):
+        # La URL puede llevar credenciales: se anota que existe, no se copia.
+        return _componente(nombre, None, "referencia directa (URL)", opcional)
+    if espec and not _ESPECIFICADOR.fullmatch(espec):
+        return None
+    exacta = _VERSION_EXACTA.fullmatch(espec)
+    return _componente(nombre, exacta.group(1) if exacta else None, espec, opcional)
+
+
+def _describir_ignorada(linea: str) -> str:
+    """Qué era la línea, sin copiar URLs: pueden llevar credenciales en cualquier parte."""
+    if linea.startswith("-"):
+        opcion = re.split(r"[\s=]", linea, maxsplit=1)[0]
+        return limpiar(linea) if opcion in ("-r", "-c") and "://" not in linea else opcion
+    return "referencia directa (URL)" if "://" in linea else limpiar(linea)
+
+
+def _lineas_requirements(texto: str) -> list[str]:
+    """Líneas útiles: une continuaciones y quita comentarios y opciones (`--hash=...`)."""
+    lineas = re.sub(r"\\\r?\n", " ", texto).splitlines()
+    limpias = (re.split(r"(?:^|\s)#|\s--", linea, maxsplit=1)[0].strip() for linea in lineas)
+    return [linea for linea in limpias if linea]
+
+
+def _dependencias_pyproject(texto: str) -> tuple[list[tuple[str, bool]], list[str]]:
+    """Dependencias PEP 621 como (requisito, es_opcional), y campos dinámicos sin resolver.
+
+    Lanza ValueError si el TOML es inválido.
+    """
+    proyecto = tomllib.loads(texto).get("project", {})
+    deps = [(d, False) for d in proyecto.get("dependencies", [])]
+    for grupo in proyecto.get("optional-dependencies", {}).values():
+        deps += [(d, True) for d in grupo]
+    dinamicos = {"dependencies", "optional-dependencies"} & set(proyecto.get("dynamic", []))
+    return deps, [f"{campo} (dynamic)" for campo in sorted(dinamicos)]
 
 
 class GeneradorSBOM:
@@ -22,69 +90,58 @@ class GeneradorSBOM:
     """
 
     def desde_requirements(self, ruta: str, nombre_componente: str = "aplicacion") -> dict:
-        """Parsea requirements.txt o pyproject.toml y genera SBOM CycloneDX 1.5."""
-        componentes = []
-        path = Path(ruta)
-        if path.exists():
-            for linea in path.read_text(encoding="utf-8").splitlines():
-                linea = linea.strip()
-                if not linea or linea.startswith("#"):
-                    continue
-                nombre, version = self._parsear_linea(linea)
-                componentes.append(
-                    {
-                        "type": "library",
-                        "name": nombre,
-                        "version": version,
-                        "purl": f"pkg:pypi/{nombre.lower()}@{version}",
-                    }
-                )
+        """Genera SBOM CycloneDX 1.5 desde requirements.txt o pyproject.toml (PEP 621).
 
-        return {
-            "bomFormat": "CycloneDX",
-            "specVersion": "1.5",
-            "version": 1,
-            "metadata": {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "component": {"type": "application", "name": nombre_componente},
-                "norma": "CRA Art. 13.5 + ISO/IEC 29147",
-            },
-            "components": componentes,
-        }
+        Solo las versiones fijadas (``==``) llevan ``version``; un rango se conserva en la
+        propiedad ``kit-iso:rango``. Las líneas que no son dependencias (``-r otro.txt``) se
+        anotan en ``metadata.properties``. En pyproject, los extras llevan ``scope: optional``.
+        """
+        path = Path(ruta)
+        if not path.exists():
+            return self._sbom([], nombre_componente)
+        texto = leer(path)
+        ignoradas: list[str] = []
+        if path.suffix == ".toml":
+            requisitos, ignoradas = _dependencias_pyproject(texto)
+        else:
+            requisitos = [(linea, False) for linea in _lineas_requirements(texto)]
+
+        # Una misma dependencia puede repetirse (runtime + extras): gana la primera, la de runtime.
+        componentes: dict[str, dict] = {}
+        for requisito, opcional in requisitos:
+            comp = _parsear_dependencia(requisito, opcional)
+            if comp is None:
+                ignoradas.append(_describir_ignorada(requisito))
+            else:
+                componentes.setdefault(comp["purl"], comp)
+        return self._sbom(list(componentes.values()), nombre_componente, ignoradas)
 
     def desde_lista(self, dependencias: list[dict], nombre_componente: str = "aplicacion") -> dict:
         """Genera SBOM desde lista de dicts ``[{"name": ..., "version": ...}]``."""
-        componentes = [
-            {
-                "type": "library",
-                "name": d["name"],
-                "version": d.get("version", "desconocida"),
-                "purl": f"pkg:pypi/{d['name'].lower()}@{d.get('version', 'desconocida')}",
-            }
-            for d in dependencias
-        ]
+        componentes = [_componente(d["name"], d.get("version")) for d in dependencias]
+        return self._sbom(componentes, nombre_componente)
+
+    @staticmethod
+    def _sbom(componentes: list[dict], nombre: str, ignoradas: list[str] | None = None) -> dict:
+        metadata: dict = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "component": {"type": "application", "name": nombre},
+            "norma": "CRA Art. 13.5 + ISO/IEC 29147",
+        }
+        if ignoradas:
+            metadata["properties"] = [
+                {"name": "kit-iso:no-resuelta", "value": linea} for linea in ignoradas
+            ]
         return {
             "bomFormat": "CycloneDX",
             "specVersion": "1.5",
             "version": 1,
-            "metadata": {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "component": {"type": "application", "name": nombre_componente},
-                "norma": "CRA Art. 13.5 + ISO/IEC 29147",
-            },
+            "metadata": metadata,
             "components": componentes,
         }
 
     def a_json(self, sbom: dict, sangria: int = 2) -> str:
         return json.dumps(sbom, ensure_ascii=False, indent=sangria)
-
-    @staticmethod
-    def _parsear_linea(linea: str) -> tuple[str, str]:
-        for sep in ("==", ">=", "<=", "~=", "!=", ">", "<"):
-            if sep in linea:
-                partes = linea.split(sep, 1)
-                return partes[0].strip(), f"{sep}{partes[1].strip()}"
-        return linea, "desconocida"
 
 
 # ── Política de divulgación (CRA Art. 14 + ISO 29147) ───────────────────────
@@ -108,9 +165,7 @@ class GeneradorPoliticaVulnerabilidades:
         expires_dias: int = 365,
     ) -> str:
         """Genera /.well-known/security.txt según RFC 9116 (CRA Art. 14 + ISO 29147)."""
-        expira = (datetime.now(timezone.utc) + timedelta(days=expires_dias)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
+        expira = (datetime.now(UTC) + timedelta(days=expires_dias)).strftime("%Y-%m-%dT%H:%M:%SZ")
         return (
             f"Contact: mailto:{contacto_email}\n"
             f"Policy: {url_politica}\n"
@@ -252,7 +307,7 @@ class PlantillaReporteVulnerabilidad:
 
     @staticmethod
     def _ts() -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
     def aviso_inicial_24h(
         self,

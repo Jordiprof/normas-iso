@@ -2,28 +2,55 @@
 
 import ast
 from collections.abc import Callable, Iterable
-from datetime import datetime, timezone
-from fnmatch import fnmatch
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
-from kit_iso import __version__
+from kit_iso import __version__, perfiles
+from kit_iso._archivos import Inventario, analizar, inventariar, limpiar
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _archivos(directorio: Path, patron: str, excluir: list[str] | None) -> list[Path]:
-    """Lista archivos que matchean *patron*, saltando los que coincidan con algún glob de *excluir*.
+@dataclass(frozen=True)
+class _Contexto:
+    """Lo que necesita un control: los archivos ya inventariados y los parámetros."""
 
-    Los globs de exclusión se comparan contra la ruta relativa al directorio auditado,
-    con separadores POSIX (p.ej. ``ejemplos/*``, ``*_test.py``, ``docs/**``).
+    directorio: Path
+    inventario: Inventario
+    umbral: int
+    limite: Path | None
+
+
+def _resultado(
+    ctx: _Contexto, ext: str, hallazgos: list[str], no_analizados: list[str], **extra: object
+) -> dict:
+    """Resultado de un control que escanea archivos.
+
+    Solo es ``ok`` si se analizó algo y no quedó ningún archivo sin analizar.
     """
-    archivos = []
-    for f in sorted(directorio.rglob(patron)):
-        rel = f.relative_to(directorio).as_posix()
-        if excluir and any(fnmatch(rel, g) for g in excluir):
-            continue
-        archivos.append(f)
-    return archivos
+    total = len(ctx.inventario.archivos[ext])
+    no_analizados = [*ctx.inventario.ilegibles, *no_analizados]
+    control: dict = {
+        "estado": "ok",
+        "hallazgos": hallazgos,
+        "alcance": f"*{ext}",
+        "archivos_analizados": max(total - len(no_analizados), 0),
+        "no_analizados": no_analizados,
+        **extra,
+    }
+    if hallazgos:
+        control["estado"] = "fallo"
+    elif no_analizados:
+        control["estado"] = "error"
+        control["error"] = f"{len(no_analizados)} elemento(s) sin analizar"
+    elif total == 0:
+        excluidos = ctx.inventario.excluidos[ext]
+        control["estado"] = "advertencia"
+        control["nota"] = f"Nada que comprobar: no hay archivos {ext} en el alcance" + (
+            f" ({excluidos} excluido(s) por configuración)." if excluidos else "."
+        )
+    return control
 
 
 def _sin_docstrings(codigo: str) -> str:
@@ -68,209 +95,116 @@ def _nodo_docstring(nodo: ast.AST) -> ast.Expr | None:
 # ── Controles individuales ────────────────────────────────────────────────────
 
 
-def _control_secretos(directorio: Path, excluir: list[str] | None = None) -> dict:
+def _control_secretos(ctx: _Contexto) -> dict:
     """ISO 27001 A.8.12 — Secretos hardcodeados en código fuente."""
-    try:
-        from kit_iso.seguridad.validador import ValidadorSeguridad
+    from kit_iso.seguridad.validador import ValidadorSeguridad
 
-        val = ValidadorSeguridad()
-        hallazgos = []
-        for py in _archivos(directorio, "*.py", excluir):
-            try:
-                for item in val.analizar_codigo(py.read_text(encoding="utf-8", errors="ignore")):
-                    hallazgos.append(f"{py.relative_to(directorio)}: {item[:120]}")
-            # Archivo o módulo inaccesible durante el escaneo: se omite deliberadamente.
-            except Exception:  # nosec B110  # noqa: BLE001, S110
-                pass
-        return {
-            "norma": "ISO 27001 A.8.12",
-            "control": "Secretos hardcodeados en código fuente",
-            "estado": "fallo" if hallazgos else "ok",
-            "hallazgos": hallazgos,
-        }
-    except Exception as e:  # noqa: BLE001
-        return {
-            "norma": "ISO 27001 A.8.12",
-            "control": "Secretos hardcodeados en código fuente",
-            "estado": "error",
-            "hallazgos": [],
-            "error": str(e),
-        }
+    return _resultado(
+        ctx, ".py", *analizar(ctx.inventario, ".py", ValidadorSeguridad().analizar_codigo)
+    )
 
 
-def _control_cwe(directorio: Path, excluir: list[str] | None = None) -> dict:
+def _control_cwe(ctx: _Contexto) -> dict:
     """ISO/IEC 5055 — Debilidades CWE detectadas via bandit."""
-    try:
-        from kit_iso.iso_5055 import AnalizadorISO5055
+    from kit_iso.iso_5055 import AnalizadorISO5055
 
-        resultado = AnalizadorISO5055().analizar_directorio(str(directorio), excluir)
-        hallazgos = [
-            f"{h['cwe']} — {h['descripcion'][:60]} ({Path(h['archivo']).name}:{h['linea']})"
-            for h in resultado["hallazgos_cwe"]
-        ]
-        control = {
-            "norma": "ISO/IEC 5055",
-            "control": "Calidad de código — debilidades CWE (bandit)",
-            "estado": resultado["estado"],
-            "hallazgos": hallazgos,
-            "resumen_por_cwe": resultado.get("resumen_por_cwe", {}),
-            "resumen_por_categoria": resultado.get("resumen_por_categoria", {}),
-        }
-        if resultado.get("error"):
-            control["error"] = resultado["error"]
-        return control
-    except Exception as e:  # noqa: BLE001
-        return {
-            "norma": "ISO/IEC 5055",
-            "control": "Calidad de código — debilidades CWE (bandit)",
-            "estado": "error",
-            "hallazgos": [],
-            "error": str(e),
-        }
+    inv = ctx.inventario
+    if not inv.archivos[".py"]:
+        return _resultado(ctx, ".py", [], [])
+    r = AnalizadorISO5055().analizar_archivos(inv.archivos[".py"])
+    if r.get("error"):
+        return {"estado": "error", "hallazgos": [], "error": r["error"]}
+    hallazgos = [
+        f"{h['cwe']} — {h['descripcion'][:60]} ({inv.relativa(h['archivo'])}:{h['linea']})"
+        for h in r["hallazgos_cwe"]
+    ]
+    extra = {
+        "resumen_por_cwe": r["resumen_por_cwe"],
+        "resumen_por_categoria": r["resumen_por_categoria"],
+    }
+    if r["supresiones_nosec"]:
+        extra["nota"] = (
+            f"El código silencia bandit con {r['supresiones_nosec']} comentario(s) nosec: revísalos."
+        )
+    fallidos = [f"{inv.relativa(f['archivo'])}: {f['motivo']}" for f in r["no_analizados"]]
+    return _resultado(ctx, ".py", hallazgos, fallidos, **extra)
 
 
-def _control_complejidad(directorio: Path, umbral: int, excluir: list[str] | None = None) -> dict:
+def _control_complejidad(ctx: _Contexto) -> dict:
     """ISO 25010 — Complejidad ciclomática de McCabe."""
-    label = f"Complejidad ciclomática (umbral McCabe: {umbral})"
-    try:
-        from kit_iso.calidad import HerramientasCalidad
+    from kit_iso.calidad import HerramientasCalidad
 
-        hc = HerramientasCalidad(umbral_complejidad=umbral)
-        sobre_umbral = []
-        for py in _archivos(directorio, "*.py", excluir):
-            try:
-                r = hc.medir_complejidad(py.read_text(encoding="utf-8", errors="ignore"))
-                for item in r.get("sobre_umbral", []):
-                    sobre_umbral.append(f"{py.relative_to(directorio)}: {item}")
-            # Archivo o módulo inaccesible durante el escaneo: se omite deliberadamente.
-            except Exception:  # nosec B110  # noqa: BLE001, S110
-                pass
-        return {
-            "norma": "ISO 25010 — Mantenibilidad",
-            "control": label,
-            "estado": "fallo" if sobre_umbral else "ok",
-            "hallazgos": sobre_umbral,
-        }
-    except Exception as e:  # noqa: BLE001
-        return {
-            "norma": "ISO 25010 — Mantenibilidad",
-            "control": label,
-            "estado": "error",
-            "hallazgos": [],
-            "error": str(e),
-        }
+    hc = HerramientasCalidad(umbral_complejidad=ctx.umbral)
+    hc.medir_complejidad("")  # sin radon falla aquí, una vez, y no en silencio en cada archivo
+    control = _resultado(
+        ctx,
+        ".py",
+        *analizar(ctx.inventario, ".py", lambda c: hc.medir_complejidad(c)["sobre_umbral"]),
+    )
+    control["control"] = f"Complejidad ciclomática (umbral McCabe: {ctx.umbral})"
+    return control
 
 
-def _control_pii(directorio: Path, excluir: list[str] | None = None) -> dict:
+def _control_pii(ctx: _Contexto) -> dict:
     """ISO 27701 + GDPR — PII en código fuente.
 
     Los docstrings se excluyen del escaneo: sus emails/teléfonos son ejemplos de
     documentación, no datos personales reales.
     """
-    try:
-        from kit_iso.privacidad import DetectorPII
+    from kit_iso.privacidad import DetectorPII
 
-        det = DetectorPII()
-        hallazgos = []
-        _EXCLUIR = {"password_log"}  # ya cubierto por ISO 27001
-        for py in _archivos(directorio, "*.py", excluir):
-            try:
-                codigo = _sin_docstrings(py.read_text(encoding="utf-8", errors="ignore"))
-                r = det.analizar(codigo)
-                for h in r["hallazgos"]:
-                    if h["tipo"] not in _EXCLUIR:
-                        hallazgos.append(
-                            f"{py.relative_to(directorio)}: {h['tipo']} (pos. {h['posicion']})"
-                        )
-            # Archivo o módulo inaccesible durante el escaneo: se omite deliberadamente.
-            except Exception:  # nosec B110  # noqa: BLE001, S110
-                pass
-        return {
-            "norma": "ISO 27701 + GDPR Art. 5",
-            "control": "PII en código fuente",
-            "estado": "fallo" if hallazgos else "ok",
-            "hallazgos": hallazgos,
-        }
-    except Exception as e:  # noqa: BLE001
-        return {
-            "norma": "ISO 27701 + GDPR Art. 5",
-            "control": "PII en código fuente",
-            "estado": "error",
-            "hallazgos": [],
-            "error": str(e),
-        }
+    det = DetectorPII()
+
+    def buscar(codigo: str) -> list[str]:
+        return [
+            f"{h['tipo']} (pos. {h['posicion']})"
+            for h in det.analizar(_sin_docstrings(codigo))["hallazgos"]
+            if h["tipo"] != "password_log"  # ya cubierto por ISO 27001
+        ]
+
+    return _resultado(ctx, ".py", *analizar(ctx.inventario, ".py", buscar))
 
 
-def _control_cra(directorio: Path) -> dict:
+def _control_cra(ctx: _Contexto) -> dict:
     """CRA Art. 14 + ISO 29147 — Artefactos de divulgación."""
-    buscar_en = [directorio, directorio.parent, directorio.parent.parent]
-
-    def existe(nombre: str) -> bool:
-        return any((d / nombre).exists() for d in buscar_en)
-
-    def existe_any(*nombres: str) -> bool:
-        return any(existe(n) for n in nombres)
-
+    buscar_en = perfiles.carpeta_y_padres(ctx.directorio, 2, ctx.limite)
     artefactos = {
-        "SECURITY.md": existe_any("SECURITY.md", "SECURITY"),
-        ".well-known/security.txt": any(
-            (d / ".well-known" / "security.txt").exists() for d in buscar_en
-        ),
-        "pyproject.toml o requirements.txt (fuente SBOM)": existe_any(
-            "pyproject.toml", "requirements.txt"
-        ),
+        "SECURITY.md": ("SECURITY.md", "SECURITY"),
+        ".well-known/security.txt": (".well-known/security.txt",),
+        "pyproject.toml o requirements.txt (fuente SBOM)": ("pyproject.toml", "requirements.txt"),
     }
-    pendientes = [nombre for nombre, ok in artefactos.items() if not ok]
-    return {
-        "norma": "CRA Art. 14 + ISO 29147",
-        "control": "Artefactos de divulgación de vulnerabilidades",
-        "estado": "ok" if not pendientes else "fallo",
-        "hallazgos": [f"Falta: {a}" for a in pendientes],
-    }
+    faltan, en_padres = [], []
+    for descripcion, nombres in artefactos.items():
+        encontrado = next(
+            (d / n for d in buscar_en for n in nombres if _con_contenido(d / n)), None
+        )
+        if encontrado is None:
+            faltan.append(f"Falta: {descripcion}")
+        elif not encontrado.is_relative_to(ctx.directorio):
+            en_padres.append(encontrado.name)
+    control: dict = {"estado": "fallo" if faltan else "ok", "hallazgos": faltan}
+    if en_padres:
+        control["nota"] = f"Encontrado en una carpeta superior: {', '.join(en_padres)}."
+    return control
 
 
-def _control_wcag(directorio: Path, excluir: list[str] | None = None) -> dict:
+def _con_contenido(ruta: Path) -> bool:
+    return ruta.is_file() and ruta.stat().st_size > 0
+
+
+def _control_wcag(ctx: _Contexto) -> dict:
     """WCAG 2.1 / ISO 40500 — Accesibilidad HTML."""
-    archivos_html = _archivos(directorio, "*.html", excluir)
-    if not archivos_html:
-        return {
-            "norma": "WCAG 2.1 / ISO 40500",
-            "control": "Accesibilidad HTML",
-            "estado": "ok",
-            "hallazgos": [],
-            "nota": "No se encontraron archivos .html en el directorio auditado.",
-        }
-    try:
-        from kit_iso.accesibilidad import HerramientasAccesibilidad
+    from kit_iso.accesibilidad import HerramientasAccesibilidad
 
-        acc = HerramientasAccesibilidad()
-        hallazgos = []
-        for html_file in archivos_html:
-            try:
-                r = acc.validar_html_accesible(
-                    html_file.read_text(encoding="utf-8", errors="ignore")
-                )
-                for h in r["hallazgos"]:
-                    hallazgos.append(
-                        f"{html_file.relative_to(directorio)}: [{h['criterio']}] {h['mensaje'][:80]}"
-                    )
-            # Archivo o módulo inaccesible durante el escaneo: se omite deliberadamente.
-            except Exception:  # nosec B110  # noqa: BLE001, S110
-                pass
-        return {
-            "norma": "WCAG 2.1 / ISO 40500",
-            "control": "Accesibilidad HTML",
-            "estado": "fallo" if hallazgos else "ok",
-            "hallazgos": hallazgos,
-        }
-    except Exception as e:  # noqa: BLE001
-        return {
-            "norma": "WCAG 2.1 / ISO 40500",
-            "control": "Accesibilidad HTML",
-            "estado": "error",
-            "hallazgos": [],
-            "error": str(e),
-        }
+    acc = HerramientasAccesibilidad()
+
+    def validar(html: str) -> list[str]:
+        return [
+            f"[{h['criterio']}] {h['mensaje']}"
+            for h in acc.validar_html_accesible(html)["hallazgos"]
+        ]
+
+    return _resultado(ctx, ".html", *analizar(ctx.inventario, ".html", validar))
 
 
 # ── API pública ───────────────────────────────────────────────────────────────
@@ -278,7 +212,7 @@ def _control_wcag(directorio: Path, excluir: list[str] | None = None) -> dict:
 
 # Cada control pertenece a un módulo del kit; `kit-iso.toml` decide qué módulos aplican.
 # (módulo, norma, nombre del control, función)
-_CONTROLES: tuple[tuple[str, str, str, Callable[..., dict]], ...] = (
+_CONTROLES: tuple[tuple[str, str, str, Callable[[_Contexto], dict]], ...] = (
     ("seguridad", "ISO 27001 A.8.12", "Secretos hardcodeados en código fuente", _control_secretos),
     ("iso_5055", "ISO/IEC 5055", "Calidad de código — debilidades CWE (bandit)", _control_cwe),
     ("calidad", "ISO 25010 — Mantenibilidad", "Complejidad ciclomática", _control_complejidad),
@@ -293,6 +227,9 @@ _CONTROLES: tuple[tuple[str, str, str, Callable[..., dict]], ...] = (
 )
 
 MODULOS_AUDITABLES: tuple[str, ...] = tuple(m for m, *_ in _CONTROLES)
+CONTROLES_POR_MODULO: dict[str, list[dict[str, str]]] = {
+    m: [{"norma": norma, "control": nombre}] for m, norma, nombre, _ in _CONTROLES
+}
 
 
 def _omitido(modulo: str, norma: str, nombre: str) -> dict:
@@ -307,14 +244,19 @@ def _omitido(modulo: str, norma: str, nombre: str) -> dict:
 
 
 def _ejecutar_control(
-    fn: Callable[..., dict], directorio: Path, umbral: int, excluir: list[str] | None
+    modulo: str, norma: str, nombre: str, fn: Callable[[_Contexto], dict], ctx: _Contexto
 ) -> dict:
-    """Cada control tiene su propia firma; aquí se centraliza el despacho."""
-    if fn is _control_complejidad:
-        return fn(directorio, umbral, excluir)
-    if fn is _control_cra:
-        return fn(directorio)
-    return fn(directorio, excluir)
+    """Ejecuta un control y sanea los textos que proceden del proyecto auditado."""
+    control: dict = {"norma": norma, "control": nombre, "modulo": modulo}
+    try:
+        control.update(fn(ctx))
+    # Un control roto se informa como error, no detiene al resto.
+    except Exception as e:  # noqa: BLE001
+        control.update(estado="error", hallazgos=[], error=limpiar(str(e)))
+    for clave in ("hallazgos", "no_analizados"):
+        if clave in control:
+            control[clave] = [limpiar(h) for h in control[clave]]
+    return control
 
 
 def _resumen(controles: list[dict]) -> dict:
@@ -328,11 +270,20 @@ def _resumen(controles: list[dict]) -> dict:
     }
 
 
+def _alcance(ctx: _Contexto, excluir: list[str]) -> dict:
+    return {
+        "excluir": [limpiar(g) for g in excluir],
+        "umbral_complejidad": ctx.umbral,
+        "enlaces_no_seguidos": [limpiar(e) for e in ctx.inventario.enlaces],
+    }
+
+
 def ejecutar_auditoria(
     directorio: Path | str,
     umbral_complejidad: int = 10,
     excluir: list[str] | None = None,
     modulos: Iterable[str] | None = None,
+    limite: Path | str | None = None,
 ) -> dict:
     """Ejecuta los controles automatizados sobre *directorio*.
 
@@ -346,39 +297,102 @@ def ejecutar_auditoria(
             de módulos no activos se registran con estado ``"omitido"``: siguen en el informe
             para que quede constancia de que no aplican, pero no cuentan como fallo.
             ``None`` ejecuta todos.
+        limite: carpeta por encima de la cual no se buscan artefactos. ``None`` mantiene la
+            búsqueda en padres. Los enlaces no se siguen en ningún caso: se declaran.
 
     Returns:
         {
-            "version_kit": "1.1.0",
+            "version_kit": "1.2.0",
             "timestamp": "2026-09-15T...",
             "directorio": "/ruta/absoluta",
             "modulos": ["calidad", "seguridad", ...],
             "resumen": {"total_controles": 6, "pasados": 4, "fallidos": 1,
                         "advertencias": 0, "omitidos": 1},
             "controles": [{"norma": ..., "control": ..., "modulo": ..., "estado": ...,
-                           "hallazgos": [...]}, ...]
+                           "hallazgos": [...]}, ...],
+            "alcance": {"excluir": [...], "umbral_complejidad": 10, "enlaces_no_seguidos": [...]}
         }
+
+    Raises:
+        NotADirectoryError: si *directorio* no es una carpeta.
     """
     directorio = Path(directorio).resolve()
+    if not directorio.is_dir():
+        raise NotADirectoryError(f"'{directorio}' no es un directorio.")
     activos = None if modulos is None else set(modulos)
-
-    controles = []
-    for modulo, norma, nombre, fn in _CONTROLES:
-        if activos is not None and modulo not in activos:
-            controles.append(_omitido(modulo, norma, nombre))
-            continue
-        resultado = _ejecutar_control(fn, directorio, umbral_complejidad, excluir)
-        resultado["modulo"] = modulo
-        controles.append(resultado)
+    excluir = list(excluir or [])
+    ctx = _Contexto(
+        directorio,
+        inventariar(directorio, excluir, (".py", ".html")),
+        umbral_complejidad,
+        Path(limite).resolve() if limite is not None else None,
+    )
+    controles = [
+        (
+            _ejecutar_control(modulo, norma, nombre, fn, ctx)
+            if activos is None or modulo in activos
+            else _omitido(modulo, norma, nombre)
+        )
+        for modulo, norma, nombre, fn in _CONTROLES
+    ]
 
     return {
         "version_kit": __version__,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "directorio": str(directorio),
         "modulos": sorted(activos) if activos is not None else sorted(MODULOS_AUDITABLES),
         "resumen": _resumen(controles),
         "controles": controles,
+        "alcance": _alcance(ctx, excluir),
     }
+
+
+def _pendientes(cfg: perfiles.Configuracion | None, modulos: Iterable[str] | None) -> list[str]:
+    """Normas que el proyecto necesita y el kit aún no implementa, sin repetir."""
+    pedidas = [m for m in modulos or [] if m in perfiles.MODULOS_PENDIENTES]
+    return list(dict.fromkeys([*(cfg.pendientes if cfg else []), *pedidas]))
+
+
+def auditar_proyecto(
+    directorio: Path | str,
+    ruta_config: Path | None = None,
+    cfg: perfiles.Configuracion | None = None,
+    umbral_complejidad: int | None = None,
+    excluir: list[str] | None = None,
+    modulos: Iterable[str] | None = None,
+    limite: Path | None = None,
+) -> dict:
+    """Audita con la configuración de `kit-iso.toml`; los argumentos explícitos prevalecen.
+
+    Es la entrada común de la CLI y del servidor MCP. Al resultado de `ejecutar_auditoria` le
+    añade ``revision_manual`` y ``pendientes`` (lo que ningún control ha comprobado) y ``config``.
+    """
+    from kit_iso.catalogo import revision_manual  # el catálogo se deriva de los controles
+
+    if cfg is not None:
+        if umbral_complejidad is None:
+            umbral_complejidad = cfg.umbral_complejidad
+        excluir = excluir or cfg.excluir
+        modulos = cfg.modulos if modulos is None else modulos
+    activos = list(perfiles.MODULOS) if modulos is None else list(modulos)
+
+    resultados = ejecutar_auditoria(
+        directorio,
+        umbral_complejidad=10 if umbral_complejidad is None else umbral_complejidad,
+        excluir=excluir,
+        modulos=modulos,
+        limite=limite,
+    )
+    resultados["revision_manual"] = revision_manual(activos)
+    resultados["pendientes"] = _pendientes(cfg, modulos)
+    if ruta_config is not None:
+        resultados["config"] = str(ruta_config)
+    return resultados
+
+
+def _codigo(texto: str) -> str:
+    """Texto del proyecto como código en línea: ni Markdown ni HTML se interpretan."""
+    return "`" + limpiar(texto).replace("`", "'") + "`"
 
 
 def generar_markdown(resultados: dict) -> str:
@@ -420,6 +434,7 @@ def generar_markdown(resultados: dict) -> str:
 
     for c in resultados["controles"]:
         lineas += _seccion_control(c, _ICONO.get(c["estado"], "❓"))
+    lineas += _seccion_alcance(resultados)
 
     return "\n".join(lineas)
 
@@ -433,10 +448,41 @@ def _seccion_control(c: dict, icono: str) -> list[str]:
     if c.get("error"):
         lineas += [f"> **Error al ejecutar el control:** `{c['error']}`", ""]
     elif c.get("hallazgos"):
-        lineas += [f"- {h}" for h in c["hallazgos"]]
-    else:
+        lineas += [f"- {_codigo(h)}" for h in c["hallazgos"]]
+    elif c["estado"] == "ok":
         lineas.append("_Sin hallazgos — control superado._")
+    return [*lineas, *_detalles_control(c), ""]
+
+
+def _detalles_control(c: dict) -> list[str]:
+    lineas = []
+    if sin_analizar := c.get("no_analizados"):
+        lineas += ["", "**Sin analizar:**", *(f"- {_codigo(a)}" for a in sin_analizar)]
     if resumen_cwe := c.get("resumen_por_cwe"):
         lineas += ["", "**Resumen por CWE:**"]
         lineas += [f"- `{cwe}`: {n} hallazgo(s)" for cwe, n in sorted(resumen_cwe.items())]
-    return lineas + [""]
+    return lineas
+
+
+def _seccion_alcance(resultados: dict) -> list[str]:
+    """Lo que la auditoría ha dejado fuera o no ha comprobado."""
+    lineas = []
+    if manual := resultados.get("revision_manual"):
+        lineas += [
+            "## Revisión manual pendiente",
+            "",
+            "_Ningún control automatizado lo comprueba._",
+        ]
+        lineas += [
+            "",
+            *(f"- **{m['modulo']}** ({m['norma']}): {m['comprobar']}" for m in manual),
+            "",
+        ]
+    if pendientes := resultados.get("pendientes"):
+        lineas += [f"**Normas sin implementar en el kit:** {', '.join(pendientes)}", ""]
+    alcance = resultados.get("alcance", {})
+    fuera = [f"- Excluido: {_codigo(g)}" for g in alcance.get("excluir", [])]
+    fuera += [f"- Enlace no seguido: {_codigo(e)}" for e in alcance.get("enlaces_no_seguidos", [])]
+    if fuera:
+        lineas += ["## Fuera del alcance", "", *fuera, ""]
+    return lineas

@@ -19,12 +19,15 @@ Módulos disponibles:
 
 import logging
 
+# El kit no está en PyPI: un `pip install kit-iso` a secas instalaría lo que otro publicase allí.
+INSTALAR = 'pip install "kit-iso[{}] @ git+https://github.com/Jordiprof/Normas-ISO.git"'
+
 from .base_datos import BaseDatosSegura
 from .seguridad import ToolkitSeguridad
 from .usabilidad import HerramientasUsabilidad
 
 __all__ = ["BaseDatosSegura", "HerramientasUsabilidad", "ToolkitSeguridad"]
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 # NullHandler: una librería nunca configura el logging global (basicConfig);
 # eso es responsabilidad de la aplicación que la usa.

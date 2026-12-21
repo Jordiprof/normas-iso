@@ -1,9 +1,14 @@
 """ISO/IEC 5055 — Calidad de código automatizada: mapeo de hallazgos de bandit a CWE."""
 
 import json
+import os
 import subprocess  # nosec B404 — uso controlado: solo ejecuta bandit con argumentos fijos
 import sys
+from collections.abc import Iterable
 from pathlib import Path
+
+from kit_iso import INSTALAR
+from kit_iso._archivos import inventariar
 
 # Mapeo bandit test_id → CWE-ID (selección de las debilidades más comunes).
 # Referencia: https://cwe.mitre.org/ + https://bandit.readthedocs.io/
@@ -85,32 +90,62 @@ CATEGORIAS_ISO5055 = {
 }
 
 
-def _ejecutar_bandit(directorio: str, excluir: list[str] | None) -> tuple[dict | None, str | None]:
+# `python -m bandit` pone el directorio de trabajo el primero en sys.path: si se audita desde
+# el propio proyecto, un `bandit.py` suyo se ejecutaría. Se quita antes de importar nada.
+# Los argumentos llegan por stdin: la lista de archivos puede no caber en la línea de comandos.
+_LANZAR_BANDIT = (
+    "import sys; sys.path[:] = [p for p in sys.path if p]; import json; "
+    "sys.argv[1:] = json.load(sys.stdin); from bandit.cli.main import main; main()"
+)
+# `--ini` vacío: sin él, bandit obedece al `.bandit` del proyecto, que puede desactivar reglas o
+# hacerle abrir rutas ajenas. `-x` imposible: evita sus exclusiones por defecto, que no declara.
+_ARGUMENTOS = ["-f", "json", "--ini", os.devnull, "-x", "\0"]
+
+# Tests de bandit cuyo mensaje incluye el literal encontrado (la propia contraseña).
+_BANDIT_CON_SECRETO = frozenset({"B105", "B106", "B107"})
+
+
+def _sin_prefijo(ruta: str) -> str:
+    """bandit antepone ``./`` a las rutas relativas."""
+    return ruta[2:] if ruta.startswith(("./", ".\\")) else ruta
+
+
+def _descripcion(resultado: dict) -> str:
+    """Mensaje de bandit sin el valor del secreto detectado."""
+    texto = resultado.get("issue_text", "")
+    if resultado.get("test_id") in _BANDIT_CON_SECRETO:
+        return texto.split(":", 1)[0]
+    return texto
+
+
+def _ejecutar_bandit(archivos: list[str]) -> tuple[dict | None, str | None]:
     """Lanza bandit en JSON. Devuelve (datos, None) o (None, mensaje de error)."""
     # Con el intérprete actual: funciona aunque el venv no esté en el PATH.
-    comando = [sys.executable, "-m", "bandit", "-r", directorio, "-f", "json"]
-    if excluir:
-        comando += ["-x", ",".join(str(Path(directorio) / g) for g in excluir)]
     try:
-        proc = subprocess.run(  # nosec B603 B607 — comando fijo sin shell; `directorio` es un argumento posicional, no código
-            comando,
+        proc = subprocess.run(  # nosec B603 — comando fijo sin shell; las rutas van por stdin
+            [sys.executable, "-c", _LANZAR_BANDIT],
+            # Una tubería propia: heredar stdin bloquea bajo un servidor MCP por stdio.
+            input=json.dumps([*_ARGUMENTOS, "--", *archivos]),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             timeout=300,
             check=False,  # bandit devuelve exit 1 si encuentra issues (normal) — parseamos igualmente.
         )
     except subprocess.TimeoutExpired:
         return None, "timeout al ejecutar bandit"
     except FileNotFoundError:
-        return None, 'bandit no encontrado — instala con: pip install "kit-iso[auditoria]"'
+        return None, f"bandit no encontrado — instala con: {INSTALAR.format('auditoria')}"
     # Con muchos archivos bandit escribe una barra de progreso en stdout antes del JSON.
     inicio = proc.stdout.find("{")
     if inicio < 0:
-        # `python -m bandit` sin bandit instalado: exit 1 y stderr, sin JSON.
+        # Sin bandit instalado: exit 1 y stderr, sin JSON.
         detalle = (proc.stderr or "").strip().splitlines()[-1:] or ["sin salida"]
         return (
             None,
-            f'bandit no disponible ({detalle[0]}) — instala: pip install "kit-iso[auditoria]"',
+            f"bandit no disponible ({detalle[0]}) — instala: {INSTALAR.format('auditoria')}",
         )
     try:
         return json.loads(proc.stdout[inicio:]), None
@@ -152,7 +187,16 @@ class AnalizadorISO5055:
                 "resumen_por_categoria": {"seguridad": 5, "fiabilidad": 1}
             }
         """
-        datos, error = _ejecutar_bandit(directorio, excluir)
+        archivos = inventariar(Path(directorio), excluir, (".py",)).archivos[".py"]
+        return {**self.analizar_archivos(archivos), "directorio": directorio}
+
+    def analizar_archivos(self, archivos: Iterable[Path | str]) -> dict:
+        """Como `analizar_directorio`, sobre una lista concreta de archivos.
+
+        ``no_analizados`` lista los que bandit no pudo procesar; si los hay y no aparecen
+        debilidades, el estado es ``error``: no se da por limpio lo que no se ha mirado.
+        """
+        datos, error = _ejecutar_bandit([str(a) for a in archivos])
         if error:
             return {"estado": "error", "error": error, "hallazgos_cwe": []}
         assert datos is not None  # nosec B101 — invariante de _ejecutar_bandit
@@ -165,18 +209,26 @@ class AnalizadorISO5055:
                 {
                     "cwe": cwe,
                     "bandit_id": test_id,
-                    "descripcion": r.get("issue_text", ""),
+                    "descripcion": _descripcion(r),
                     "severidad": r.get("issue_severity", ""),
-                    "archivo": r.get("filename", ""),
+                    "archivo": _sin_prefijo(r.get("filename", "")),
                     "linea": r.get("line_number", 0),
                 }
             )
 
+        no_analizados = [
+            {"archivo": _sin_prefijo(e.get("filename", "")), "motivo": e.get("reason", "")}
+            for e in datos.get("errors", [])
+        ]
+        totales = datos.get("metrics", {}).get("_totals", {})
+        estado = "fallo" if hallazgos_cwe else "error" if no_analizados else "ok"
+
         return {
-            "estado": "ok" if not hallazgos_cwe else "fallo",
+            "estado": estado,
             "norma": "ISO/IEC 5055 — Seguridad + Fiabilidad (CWE mapping)",
-            "directorio": directorio,
             "hallazgos_cwe": hallazgos_cwe,
+            "no_analizados": no_analizados,
+            "supresiones_nosec": totales.get("nosec", 0) + totales.get("skipped_tests", 0),
             "resumen_por_cwe": self._contar_cwe(hallazgos_cwe),
             "resumen_por_categoria": self._categorizar(hallazgos_cwe),
         }
