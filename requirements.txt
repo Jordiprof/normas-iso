@@ -10,7 +10,7 @@ bandit>=1.7.0
 radon>=6.0.0
 
 # Extra [mcp]: servidor `kit-iso-mcp`
-mcp>=1.30,<2
+mcp>=1.30,<3
 
 # Extra [bd]: drivers de BaseDatosSegura
 psycopg2-binary>=2.9.0
