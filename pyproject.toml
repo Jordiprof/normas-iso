@@ -53,7 +53,7 @@ auditoria = [
 ]
 # Servidor MCP `kit-iso-mcp`. La rama 2.x renombra FastMCP: ver ADR 0005.
 mcp = [
-    "mcp>=1.30,<2",
+    "mcp>=1.30,<3",
 ]
 # Drivers de BaseDatosSegura.
 bd = [
