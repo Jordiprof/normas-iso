@@ -1,0 +1,116 @@
+# Publica una versión al subir una etiqueta vX.Y.Z: pruebas → paquete y SBOM → firma y release.
+# Si la release ya existe, falla: una versión publicada no se cambia, se saca otra.
+name: Publicar
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions: {}
+
+concurrency:
+  group: publicar-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pruebas:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  construir:
+    # Aquí se ejecuta código de terceros (setuptools, build, cyclonedx-bom): solo puede leer.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Configurar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Comprobar que la etiqueta corresponde al código y está en main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::La etiqueta apunta a un commit que no está en main."
+            exit 1
+          }
+          python .github/scripts/comprobar_version.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/notas.md"
+
+      - name: Construir el paquete
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r requirements/publicar.txt
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" python -m build --no-isolation
+          cp requirements/mcp.txt "dist/kit-iso-requirements.txt"
+
+      - name: Generar el SBOM CycloneDX
+        # Del kit instalado de verdad, con las versiones del lock y sus dependencias transitivas.
+        run: |
+          python -m venv "$RUNNER_TEMP/kit"
+          "$RUNNER_TEMP/kit/bin/python" -m pip install --require-hashes --only-binary :all: -r requirements/mcp.txt
+          "$RUNNER_TEMP/kit/bin/python" -m pip install --no-deps --no-build-isolation dist/*.whl
+          python -m cyclonedx_py environment --pyproject pyproject.toml --mc-type library \
+            --spec-version 1.6 --output-format JSON --output-reproducible \
+            --output-file "dist/kit-iso-sbom.cdx.json" \
+            "$RUNNER_TEMP/kit/bin/python"
+
+      - name: Calcular los resúmenes SHA-256
+        run: |
+          cd dist
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/notas.md" .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publicar:
+    # Único trabajo que puede firmar y escribir. No descarga el código ni instala nada.
+    needs: [pruebas, construir]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: publicacion
+    permissions:
+      contents: write # crear la release
+      id-token: write # identidad del workflow para firmar en Sigstore
+      attestations: write # guardar la procedencia en GitHub
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: version
+          path: dist
+
+      - name: Comprobar los resúmenes
+        run: cd dist && sha256sum --check --strict SHA256SUMS
+
+      - name: Firmar la procedencia
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      - name: Firmar el SBOM del paquete
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.whl
+            dist/*.tar.gz
+          sbom-path: dist/kit-iso-sbom.cdx.json
+
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv dist/notas.md notas.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "kit-iso $GITHUB_REF_NAME" --notes-file notas.md dist/*

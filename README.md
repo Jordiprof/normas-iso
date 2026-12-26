@@ -1,15 +1,15 @@
-# kit-iso — Cumplimiento normativo como código
+# kit-iso — Controles técnicos inspirados en normas, como código
 
 [![CI](https://github.com/Jordiprof/Normas-ISO/actions/workflows/ci.yml/badge.svg)](https://github.com/Jordiprof/Normas-ISO/actions/workflows/ci.yml)
 [![Versión](https://img.shields.io/badge/versi%C3%B3n-1.2.0-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 [![Licencia](https://img.shields.io/badge/licencia-propietaria-red)](LICENSE)
 
-Librería Python + CLI con **controles técnicos verificables** alineados con las normas que afectan al software: seguridad (ISO 27001), privacidad (ISO 27701 / RGPD), calidad (ISO 25010 / 5055 / 25012), usabilidad y accesibilidad (ISO 9241 / WCAG 2.1), inteligencia artificial (AI Act / ISO 42001) y ciberresiliencia (CRA).
+Librería Python + CLI que ayuda a **comprobar controles técnicos inspirados en** las normas que afectan al software: seguridad (ISO 27001), privacidad (ISO 27701 / RGPD), calidad (ISO 25010 / 5055 / 25012), usabilidad y accesibilidad (ISO 9241 / WCAG 2.1), inteligencia artificial (AI Act / ISO 42001) y ciberresiliencia (CRA).
 
-Se instala en **cualquier proyecto** con una línea, decide **qué normas aplican a ese proyecto** mediante un triaje con evidencia, y deja instrucciones para que **cualquier agente de IA** (Claude Code, Codex, Cursor, OpenCode, Antigravity) las aplique.
+Se instala en **cualquier proyecto** con una línea, propone **qué normas pueden aplicar a ese proyecto** mediante un triaje con evidencia que confirma una persona, y deja instrucciones para que **cualquier agente de IA** (Claude Code, Codex, Cursor, OpenCode, Antigravity) las aplique.
 
-> **Qué es y qué no es.** El kit ayuda a *implementar y demostrar* controles técnicos. **No certifica** ninguna norma: ISO 27001, 42001 y el ENS certifican sistemas de gestión (procesos, políticas, auditorías), no código. Úsalo como una capa de buenas prácticas verificables y como evidencia para una auditoría, no como un sello.
+> **Qué es y qué no es.** El kit ayuda a *implementar y comprobar* algunos controles técnicos inspirados en esas normas. **No certifica** ninguna, y pasar todos los controles **no significa cumplirla**: solo cubren una parte. ISO 27001, 42001 y el ENS certifican sistemas de gestión (procesos, políticas, auditorías), no código. Úsalo como una capa de buenas prácticas verificables y como apoyo para preparar una auditoría, no como un sello.
 
 ---
 
@@ -36,7 +36,16 @@ Se instala en **cualquier proyecto** con una línea, decide **qué normas aplica
 pip install "kit-iso[auditoria] @ git+https://github.com/Jordiprof/Normas-ISO.git@v1.2.0"
 ```
 
-Fija siempre un tag (`@v1.2.0`): así cada proyecto actualiza cuando decide.
+Fija siempre una versión: así cada proyecto actualiza cuando decide. Un tag se puede mover; el commit no. Para la máxima garantía, cambia `@v1.2.0` por el SHA que da `git ls-remote https://github.com/Jordiprof/Normas-ISO.git v1.2.0`.
+
+pip resuelve las dependencias dentro de los rangos de `pyproject.toml`. Si quieres exactamente las versiones con las que se prueba el kit, con hash, instala antes [requirements/action.txt](requirements/action.txt) (o [requirements/mcp.txt](requirements/mcp.txt), con el servidor MCP) de esa misma versión con `pip install --require-hashes -r`.
+
+**Versiones posteriores a la 1.2.0:** cada [release](https://github.com/Jordiprof/Normas-ISO/releases) incluirá el paquete, su SBOM CycloneDX, los resúmenes SHA-256 y una firma de procedencia que demuestra que lo construyó el workflow de este repositorio. Se comprueba con:
+
+```bash
+gh attestation verify kit_iso-X.Y.Z-py3-none-any.whl --repo Jordiprof/Normas-ISO \
+  --signer-workflow Jordiprof/Normas-ISO/.github/workflows/publicar.yml
+```
 
 > El repositorio es público, pero la [licencia](LICENSE) es propietaria: usarlo requiere autorización escrita del autor.
 
@@ -122,7 +131,7 @@ pip install "kit-iso[auditoria,mcp] @ git+https://github.com/Jordiprof/Normas-IS
 
 **Qué comprueba y qué no.** Los seis controles de la [tabla de la CLI](#controles-automatizados) son automáticos y cubren una parte de su norma. ISO 9241, 25012, 42001, 23894, el AI Act y el acceso a base de datos no tienen ninguno. Todo lo que queda sin comprobar aparece en `revision_manual`, con las clases y puntos que hay que revisar.
 
-**Seguridad.** Solo lee: no escribe en el proyecto. No sale de la carpeta indicada en `--raiz` (por defecto, la actual), tampoco a través de `..` o de enlaces. Los hallazgos dan archivo y tipo de secreto, no su valor. Un `.bandit` del proyecto no se obedece, y las exclusiones de `kit-iso.toml`, los enlaces no seguidos y los `nosec` quedan declarados en la respuesta. Audita proyectos desconocidos con la misma cautela con la que los abrirías.
+**Seguridad.** Solo lee: no escribe en el proyecto. No sale de la carpeta indicada en `--raiz` (por defecto, la actual) con `..`, rutas absolutas o de red, y rechaza los enlaces sin visitar su destino. No detecta los enlaces duros (*hard links*), que para el sistema son archivos normales. Los hallazgos dan archivo y tipo de secreto, no su valor. Un `.bandit` del proyecto no se obedece, y las exclusiones de `kit-iso.toml`, los enlaces no seguidos y los `nosec` quedan declarados en la respuesta. Audita proyectos desconocidos con la misma cautela con la que los abrirías.
 
 **Pruébalo** con el proyecto de [ejemplos/demo_mcp](ejemplos/demo_mcp/README.md), que trae fallos a propósito y un guion.
 
@@ -267,14 +276,14 @@ Los controles de módulos no activos aparecen como **omitidos**: quedan en el in
 `kit-iso init --ci` deja un workflow que usa la action de este repositorio:
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 - uses: Jordiprof/Normas-ISO@v1.2.0
   with:
     directorio: .          # opcional
     argumentos: ""         # flags extra para `kit-iso auditar`
 ```
 
-La action instala el kit (misma versión que el tag), ejecuta `kit-iso auditar`, vuelca el informe en el resumen del job y lo sube como artefacto. Falla el job si hay controles fallidos.
+La action instala el kit (misma versión que el tag) en un entorno propio, con sus dependencias fijadas por hash, ejecuta `kit-iso auditar`, vuelca el informe en el resumen del job y lo sube como artefacto. Falla el job si hay controles fallidos.
 
 ---
 
@@ -345,7 +354,8 @@ Si la clave se pierde, los datos cifrados son irrecuperables; si se expone, rót
 git clone https://github.com/Jordiprof/Normas-ISO.git
 cd Normas-ISO
 python -m venv venv && source venv/bin/activate   # Windows: .\venv\Scripts\Activate.ps1
-pip install -e ".[dev,auditoria,mcp]"
+python -m pip install --require-hashes --only-binary :all: -r requirements/dev.txt
+python -m pip install --no-deps --no-build-isolation -e .
 pytest pruebas/ -v
 kit-iso auditar .        # el kit se audita con su propio kit-iso.toml
 ```
@@ -364,6 +374,7 @@ Normas-ISO/
 ├── pruebas/                   # tests (pytest)
 ├── ejemplos/                  # API FastAPI de demostración y auditoría programática
 ├── documentacion/adr/         # registros de decisión de arquitectura
+├── requirements/              # locks con hashes; se regeneran con actualizar.sh
 ├── action.yml                 # GitHub Action reutilizable
 ├── kit-iso.toml               # triaje del propio kit
 ├── GUARDARRAILES.md           # reglas de ingeniería para quien desarrolla ESTE repo
@@ -371,7 +382,9 @@ Normas-ISO/
 └── CHANGELOG.md
 ```
 
-La suite tiene **345 tests** (pytest 8, Python 3.11–3.13); los que dependen de `argon2-cffi`, `bcrypt`, `radon` o `mcp` se saltan si no están instalados. CI en GitHub Actions: `ruff`, `black`, `bandit`, `pip-audit`, `mypy`, `pytest`, autoauditoría y prueba de la action. Convenciones de trabajo en [GUARDARRAILES.md](GUARDARRAILES.md); decisiones estructurales en [documentacion/adr/](documentacion/adr/README.md).
+Los tests que dependen de `argon2-cffi`, `bcrypt`, `radon` o `mcp` se saltan si no están instalados, y algunos solo se ejecutan en Windows o en Linux. CI en GitHub Actions, en los dos sistemas: `ruff`, `black`, `bandit`, `pip-audit`, `mypy`, `pytest`, autoauditoría y prueba de la action.
+
+**Publicar una versión:** sube el número en `pyproject.toml`, `__init__.py`, README y CHANGELOG, intégralo en `main` y sube la etiqueta `vX.Y.Z`. [publicar.yml](.github/workflows/publicar.yml) repite el CI, comprueba que todo coincide, construye el paquete y el SBOM, los firma y crea la release. Una versión publicada no se modifica: si algo falla, se saca otra. Convenciones de trabajo en [GUARDARRAILES.md](GUARDARRAILES.md); decisiones estructurales en [documentacion/adr/](documentacion/adr/README.md).
 
 ---
 

@@ -211,7 +211,7 @@ def cmd_skill(args: argparse.Namespace) -> None:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kit-iso",
-        description="Controles técnicos automatizables para cumplimiento normativo.",
+        description="Comprueba controles técnicos inspirados en normas. No certifica ninguna.",
     )
     parser.add_argument("--version", action="version", version=f"kit-iso {__version__}")
     sub = parser.add_subparsers(dest="comando", required=True)

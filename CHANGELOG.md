@@ -5,6 +5,30 @@ Versionado: [Semantic Versioning 2.0.0](https://semver.org/lang/es/)
 
 ---
 
+## [Sin publicar]
+
+### Seguridad
+
+- **La action podía ejecutar código del proyecto auditado**: un `shlex.py` o `subprocess.py` en su raíz se importaba en vez del de Python. Ahora todo corre con `python -I`.
+- **La action escribía el informe a través de enlaces del proyecto**, y podía publicar como propio un `informe-kit-iso.md` que ya viniera en el repositorio. Ahora lo escribe en la carpeta temporal del runner.
+- **Servidor MCP**: un enlace que apuntase a una ruta de red de Windows se seguía antes de rechazarlo. Los enlaces se rechazan ahora sin visitar su destino, también los de `kit-iso.toml`, `requirements.txt` y `SECURITY.md`. Los errores imprevistos ya no llegan al cliente.
+- **Dependencias fijadas con hash** en el CI y en la action (`requirements/*.txt`), incluidos pip y setuptools. Quien instala la librería conserva los rangos.
+- `security.txt` apuntaba a un repositorio inexistente.
+
+### Añadido
+
+- `publicar.yml`: cada etiqueta genera una release con el paquete, SBOM CycloneDX, resúmenes SHA-256 y firma de procedencia.
+- CI también en Windows.
+
+### Cambiado
+
+- **`kit-iso[mcp]` exige `mcp>=2.3,<3`** (antes `>=1.30,<2`).
+- La action instala el kit en un entorno propio: `kit-iso` ya no queda disponible para los pasos siguientes del job, y `informe-kit-iso.md` ya no aparece en la carpeta del proyecto (sigue en el artefacto y en el resumen).
+- `directorio` nunca se interpreta como una opción de la CLI.
+- `actions/checkout`, `setup-python` y `upload-artifact` 7.x: los runners propios necesitan la versión 2.327.1 o posterior.
+- `requirements.txt` desaparece; lo sustituyen los locks de `requirements/`.
+- Textos: el kit ayuda a comprobar controles inspirados en normas; no promete cumplirlas.
+
 ## [1.2.0] — 2026-12-22
 
 Servidor MCP: cualquier agente compatible puede auditar un proyecto con el kit. Decisión de diseño en [ADR 0005](documentacion/adr/0005-servidor-mcp.md).
