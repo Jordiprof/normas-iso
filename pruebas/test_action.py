@@ -49,7 +49,7 @@ def test_acciones_externas_fijadas_por_sha(ruta):
     for linea in ruta.read_text(encoding="utf-8").splitlines():
         if m := re.search(r"uses:\s*(\S+)(.*)", linea):
             usa, resto = m.groups()
-            if usa.startswith("./") or usa.endswith("@__VERSION__"):
+            if usa.startswith(("./", "$/")) or usa.endswith("@__VERSION__"):
                 continue
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", usa), linea
             assert re.search(r"# v\d+\.\d+\.\d+", resto), f"falta la versión en claro: {linea}"

@@ -16,7 +16,7 @@ jobs:
   pruebas:
     permissions:
       contents: read
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
 
   construir:
     # Aquí se ejecuta código de terceros (setuptools, build, cyclonedx-bom): solo puede leer.
