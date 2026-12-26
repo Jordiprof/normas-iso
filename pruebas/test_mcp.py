@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 
@@ -16,7 +17,13 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from kit_iso import __version__, perfiles
 from kit_iso.catalogo import REVISION_MANUAL, catalogo
-from kit_iso.mcp_servidor import crear_servidor, resolver_ruta
+from kit_iso.mcp_servidor import (
+    crear_servidor,
+    hacer_auditoria,
+    hacer_sbom,
+    hacer_triaje,
+    resolver_ruta,
+)
 
 TOML = """[kit-iso]
 modulos = ["seguridad", "calidad", "iso_5055", "cra", "ai_act"]
@@ -226,17 +233,102 @@ def test_ruta_ajena_se_rechaza_antes_de_tocar_el_disco(proyecto, monkeypatch):
         resolver_ruta(proyecto, "//servidor/recurso")
 
 
-def test_enlace_hacia_fuera_se_rechaza(proyecto):
-    enlace, destino = proyecto / "enlace", proyecto.parent / "ajeno"
+def _enlazar_carpeta(enlace, destino):
     if sys.platform == "win32":
         import _winapi
 
         _winapi.CreateJunction(str(destino), str(enlace))
     else:
         enlace.symlink_to(destino, target_is_directory=True)
+
+
+def test_enlace_hacia_fuera_se_rechaza(proyecto):
+    _enlazar_carpeta(proyecto / "enlace", proyecto.parent / "ajeno")
     r = _llamar(proyecto, "triaje", ruta="enlace")
     assert r.isError
     assert "fuera de la carpeta" in r.content[0].text
+
+
+@pytest.mark.parametrize("ruta", ["enlace", "enlace/sub", "app/../enlace", "app/dentro"])
+def test_enlace_se_rechaza_sin_visitar_su_destino(proyecto, monkeypatch, ruta):
+    """Un enlace puede apuntar a ``\\\\servidor\\x``: resolverlo ya abriría la conexión de red."""
+    (proyecto.parent / "ajeno" / "sub").mkdir()
+    _enlazar_carpeta(proyecto / "enlace", proyecto.parent / "ajeno")
+    _enlazar_carpeta(proyecto / "app" / "dentro", proyecto / "enlace")
+
+    def prohibido(*_a, **_k):
+        raise AssertionError("se ha seguido el enlace")
+
+    monkeypatch.setattr("pathlib.Path.resolve", prohibido)
+    with pytest.raises(ValueError, match="enlace"):
+        resolver_ruta(proyecto, ruta)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="sintaxis de rutas de Windows")
+@pytest.mark.parametrize("sufijo", ["", ".", " ", "::$INDEX_ALLOCATION", "\\."])
+def test_enlace_no_se_disfraza_con_sufijos_de_windows(proyecto, sufijo):
+    _enlazar_carpeta(proyecto / "enlace", proyecto.parent / "ajeno")
+    with pytest.raises(ValueError):
+        resolver_ruta(proyecto, "enlace" + sufijo)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="sintaxis de rutas de Windows")
+@pytest.mark.parametrize(
+    "plantilla",
+    [
+        "//servidor/recurso",
+        r"\\servidor\recurso",
+        r"\\?\UNC\servidor\recurso",
+        r"\\?\{ajeno}",
+        r"\\.\{ajeno}",
+        r"\??\{ajeno}",
+        r"\\?\{raiz}\..\ajeno",
+        r"..\ajeno",
+        "{ajeno}",
+        "\\",
+        r"\Windows",
+    ],
+)
+def test_rutas_de_windows_se_rechazan_sin_tocar_el_disco(proyecto, monkeypatch, plantilla):
+    def prohibido(*_a, **_k):
+        raise AssertionError("se ha accedido al disco")
+
+    ruta = plantilla.format(raiz=proyecto, ajeno=proyecto.parent / "ajeno")
+    monkeypatch.setattr("pathlib.Path.resolve", prohibido)
+    monkeypatch.setattr("os.lstat", prohibido)
+    with pytest.raises(ValueError, match="fuera de la carpeta"):
+        resolver_ruta(proyecto, ruta)
+
+
+@pytest.mark.parametrize("nombre", ["kit-iso.toml", "requirements.txt", "SECURITY.md"])
+def test_archivo_enlazado_no_se_abre_ni_se_consulta(proyecto, monkeypatch, nombre):
+    """`is_file()` sigue el enlace: con un destino de red, bastaría para abrir la conexión."""
+    app = proyecto / "app"
+    destino = proyecto.parent / "ajeno" / nombre
+    destino.write_text(TOML if nombre == "kit-iso.toml" else "ajeno==1.0\n", encoding="utf-8")
+    (app / nombre).unlink(missing_ok=True)
+    try:
+        (app / nombre).symlink_to(destino)
+    except OSError:
+        pytest.skip("el sistema no permite crear enlaces simbólicos")
+    seguidos = []
+    original = os.stat
+
+    def espia(ruta, *a, follow_symlinks=True, **k):
+        if follow_symlinks and str(ruta) == str(app / nombre):
+            seguidos.append(ruta)
+        return original(ruta, *a, follow_symlinks=follow_symlinks, **k)
+
+    monkeypatch.setattr("os.stat", espia)
+    if nombre == "requirements.txt":
+        with pytest.raises(ValueError, match="No hay dependencias"):
+            hacer_sbom(proyecto, "app")
+    elif nombre == "kit-iso.toml":
+        assert hacer_triaje(proyecto, "app")["confirmado"] is False
+    else:
+        cra = hacer_auditoria(proyecto, "app", ["cra"])["controles"]
+        assert any("SECURITY.md" in h for c in cra for h in c["hallazgos"])
+    assert seguidos == []
 
 
 def _huella(raiz):

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kit_iso import INSTALAR, __version__, perfiles
-from kit_iso._archivos import limpiar
+from kit_iso._archivos import limpiar, pasa_por_enlace
 from kit_iso._auditoria import auditar_proyecto
 from kit_iso.catalogo import catalogo, norma_de, tipo_de
 from kit_iso.cra import GeneradorSBOM
@@ -70,8 +70,9 @@ kit aporta controles técnicos, no certificaciones. El recurso `kit-iso://catalo
 def resolver_ruta(raiz: Path, ruta: str) -> Path:
     """Carpeta real de *ruta* (relativa a *raiz* o absoluta). ValueError si sale de *raiz*.
 
-    Se comprueba dos veces: sobre el texto, antes de tocar el disco (una ruta UNC como
-    ``\\\\servidor\\x`` abriría una conexión de red), y tras resolver los enlaces.
+    Se comprueba sobre el texto, antes de tocar el disco (una ruta UNC como ``\\\\servidor\\x``
+    abriría una conexión de red); después se rechazan los enlaces sin visitar su destino, por el
+    mismo motivo, y al final se comprueba otra vez la ruta real.
     """
     fuera = ValueError(f"'{ruta}' está fuera de la carpeta permitida por el servidor (--raiz).")
     if "\0" in ruta:
@@ -79,6 +80,11 @@ def resolver_ruta(raiz: Path, ruta: str) -> Path:
     textual = Path(os.path.normpath(raiz / ruta))
     if not textual.is_relative_to(raiz):
         raise fuera
+    if pasa_por_enlace(raiz, textual):
+        raise ValueError(
+            f"'{ruta}' pasa por un enlace, que podría llevar fuera de la carpeta permitida. "
+            "Usa la ruta real."
+        )
     real = textual.resolve()
     if not real.is_relative_to(raiz):
         raise fuera
@@ -88,7 +94,12 @@ def resolver_ruta(raiz: Path, ruta: str) -> Path:
 
 
 def _archivo_dentro(raiz: Path, archivo: Path) -> bool:
-    return archivo.is_file() and archivo.resolve().is_relative_to(raiz)
+    # El orden importa: `is_file` y `resolve` siguen los enlaces.
+    return (
+        not pasa_por_enlace(raiz, archivo)
+        and archivo.is_file()
+        and archivo.resolve().is_relative_to(raiz)
+    )
 
 
 def _configuracion(

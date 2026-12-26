@@ -28,6 +28,20 @@ def es_enlace(ruta: str | Path) -> bool:
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == _REPARSE_JUNCTION
 
 
+def pasa_por_enlace(raiz: Path, ruta: Path) -> bool:
+    """True si algún tramo de *ruta* por debajo de *raiz* es un enlace.
+
+    Baja carpeta a carpeta y para en el primero: así nunca se visita su destino, que podría ser
+    una ruta de red (``\\\\servidor\\x``) y abrir una conexión con solo consultarla.
+    """
+    actual = raiz
+    for tramo in ruta.relative_to(raiz).parts:
+        actual /= tramo
+        if es_enlace(actual):
+            return True
+    return False
+
+
 def leer(ruta: Path) -> str:
     """Texto de un archivo normal de hasta `MAX_BYTES`. ValueError si no lo es o lo supera."""
     info = ruta.stat()

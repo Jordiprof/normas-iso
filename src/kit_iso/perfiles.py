@@ -499,11 +499,13 @@ def carpeta_y_padres(directorio: Path, niveles: int, limite: Path | None = None)
 def localizar(directorio: Path | str, limite: Path | None = None) -> Path | None:
     """Devuelve la ruta de `kit-iso.toml` buscando en *directorio* y sus padres (hasta 3).
 
-    Con *limite* (ruta resuelta) no se busca por encima de esa carpeta.
+    Con *limite* (ruta resuelta) no se busca por encima de esa carpeta ni se siguen enlaces.
     """
     actual = Path(directorio).resolve()
     for candidato in carpeta_y_padres(actual, 3, limite.resolve() if limite else None):
         f = candidato / NOMBRE_CONFIG
+        if limite is not None and es_enlace(f):
+            continue
         if f.is_file():
             return f
     return None

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from kit_iso import __version__, perfiles
-from kit_iso._archivos import Inventario, analizar, inventariar, limpiar
+from kit_iso._archivos import Inventario, analizar, inventariar, limpiar, pasa_por_enlace
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -176,7 +176,7 @@ def _control_cra(ctx: _Contexto) -> dict:
     faltan, en_padres = [], []
     for descripcion, nombres in artefactos.items():
         encontrado = next(
-            (d / n for d in buscar_en for n in nombres if _con_contenido(d / n)), None
+            (d / n for d in buscar_en for n in nombres if _con_contenido(d, n, ctx.limite)), None
         )
         if encontrado is None:
             faltan.append(f"Falta: {descripcion}")
@@ -188,7 +188,10 @@ def _control_cra(ctx: _Contexto) -> dict:
     return control
 
 
-def _con_contenido(ruta: Path) -> bool:
+def _con_contenido(carpeta: Path, nombre: str, limite: Path | None) -> bool:
+    ruta = carpeta / nombre
+    if limite is not None and pasa_por_enlace(carpeta, ruta):
+        return False
     return ruta.is_file() and ruta.stat().st_size > 0
 
 
