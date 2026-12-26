@@ -11,9 +11,8 @@ import pytest
 pytest.importorskip("mcp")
 
 import anyio
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import StdioServerParameters
+from mcp.client import Client
 
 from kit_iso import __version__, perfiles
 from kit_iso.catalogo import REVISION_MANUAL, catalogo
@@ -52,7 +51,7 @@ def _con_cliente(raiz, accion):
     """Ejecuta *accion(cliente)* contra el servidor en memoria."""
 
     async def principal():
-        async with create_connected_server_and_client_session(crear_servidor(raiz)) as cliente:
+        async with Client(crear_servidor(raiz)) as cliente:
             return await accion(cliente)
 
     return anyio.run(principal)
@@ -63,8 +62,8 @@ def _llamar(raiz, tool, **args):
 
 
 def _datos(resultado):
-    assert not resultado.isError, resultado.content
-    return resultado.structuredContent
+    assert not resultado.is_error, resultado.content
+    return resultado.structured_content
 
 
 # ── Contrato ──────────────────────────────────────────────────────────────────
@@ -76,7 +75,7 @@ def test_expone_tools_de_solo_lectura_recurso_y_prompt(proyecto):
 
     tools, recursos, prompts = _con_cliente(proyecto, accion)
     assert {t.name for t in tools.tools} == {"triaje", "auditar", "generar_sbom"}
-    assert all(t.annotations.readOnlyHint and t.description for t in tools.tools)
+    assert all(t.annotations.read_only_hint and t.description for t in tools.tools)
     assert [str(r.uri) for r in recursos.resources] == ["kit-iso://catalogo"]
     assert [p.name for p in prompts.prompts] == ["revisar-cumplimiento"]
 
@@ -91,7 +90,7 @@ def test_prompt_guia_al_agente(proyecto):
 def test_recurso_catalogo(proyecto):
     r = _con_cliente(proyecto, lambda c: c.read_resource("kit-iso://catalogo"))
     cat = json.loads(r.contents[0].text)
-    assert r.contents[0].mimeType == "application/json"
+    assert r.contents[0].mime_type == "application/json"
     assert {m["modulo"] for m in cat["modulos"]} == set(perfiles.MODULOS)
 
 
@@ -131,8 +130,18 @@ def test_triaje_sin_toml_propone_sin_escribir(proyecto):
 def test_toml_invalido_es_error_de_la_tool(proyecto):
     (proyecto / "app" / "kit-iso.toml").write_text("[otra]\n", encoding="utf-8")
     r = _llamar(proyecto, "triaje", ruta="app")
-    assert r.isError
+    assert r.is_error
     assert "[kit-iso]" in r.content[0].text
+
+
+def test_error_imprevisto_no_llega_al_cliente(proyecto, monkeypatch):
+    def roto(*_a):
+        raise RuntimeError("detalle interno")
+
+    monkeypatch.setattr("kit_iso.mcp_servidor.hacer_triaje", roto)
+    r = _llamar(proyecto, "triaje", ruta="app")
+    assert r.is_error
+    assert "detalle interno" not in r.content[0].text
 
 
 # ── auditar ───────────────────────────────────────────────────────────────────
@@ -161,7 +170,7 @@ def test_auditar_modulos_explicitos_y_desconocidos(proyecto):
     d = _datos(_llamar(proyecto, "auditar", ruta="app", modulos=["seguridad"]))
     assert {c["modulo"] for c in d["controles"] if c["estado"] != "omitido"} == {"seguridad"}
     r = _llamar(proyecto, "auditar", ruta="app", modulos=["iso_9999"])
-    assert r.isError
+    assert r.is_error
     assert "iso_9999" in r.content[0].text
 
 
@@ -172,7 +181,7 @@ def test_auditar_recorta_y_lo_dice(proyecto):
     control = d["controles"][0]
     assert (len(control["hallazgos"]), control["total_hallazgos"]) == (2, 6)
     assert control["recortado"] is True
-    assert _llamar(proyecto, "auditar", ruta="app", max_hallazgos=0).isError
+    assert _llamar(proyecto, "auditar", ruta="app", max_hallazgos=0).is_error
 
 
 def test_auditar_sin_toml_avisa_y_no_audita_dependencias_instaladas(proyecto):
@@ -203,7 +212,7 @@ def test_sbom_usa_requirements_si_pyproject_no_declara_dependencias(proyecto):
 
 def test_sbom_sin_fuente_es_error(proyecto):
     (proyecto / "app" / "requirements.txt").unlink()
-    assert _llamar(proyecto, "generar_sbom", ruta="app").isError
+    assert _llamar(proyecto, "generar_sbom", ruta="app").is_error
 
 
 # ── Seguridad ─────────────────────────────────────────────────────────────────
@@ -214,12 +223,12 @@ def test_sbom_sin_fuente_es_error(proyecto):
 )
 @pytest.mark.parametrize("tool", ["triaje", "auditar", "generar_sbom"])
 def test_rutas_no_permitidas(proyecto, tool, ruta):
-    assert _llamar(proyecto, tool, ruta=ruta).isError
+    assert _llamar(proyecto, tool, ruta=ruta).is_error
 
 
 def test_ruta_absoluta_solo_dentro_de_la_raiz(proyecto):
-    assert not _llamar(proyecto, "triaje", ruta=str(proyecto / "app")).isError
-    assert _llamar(proyecto, "triaje", ruta=str(proyecto.parent / "ajeno")).isError
+    assert not _llamar(proyecto, "triaje", ruta=str(proyecto / "app")).is_error
+    assert _llamar(proyecto, "triaje", ruta=str(proyecto.parent / "ajeno")).is_error
 
 
 def test_ruta_ajena_se_rechaza_antes_de_tocar_el_disco(proyecto, monkeypatch):
@@ -245,7 +254,7 @@ def _enlazar_carpeta(enlace, destino):
 def test_enlace_hacia_fuera_se_rechaza(proyecto):
     _enlazar_carpeta(proyecto / "enlace", proyecto.parent / "ajeno")
     r = _llamar(proyecto, "triaje", ruta="enlace")
-    assert r.isError
+    assert r.is_error
     assert "fuera de la carpeta" in r.content[0].text
 
 
@@ -357,8 +366,7 @@ def test_auditar_por_stdio_real(proyecto):
 
     async def principal():
         with anyio.fail_after(45):
-            async with stdio_client(params) as (r, w), ClientSession(r, w) as cliente:
-                await cliente.initialize()
+            async with Client(params) as cliente:
                 return await cliente.call_tool("auditar", {"ruta": "app"})
 
     d = _datos(anyio.run(principal))
