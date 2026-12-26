@@ -5,16 +5,29 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_call: # publicar.yml pasa por aquí antes de sacar una versión
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
+        sistema: [ubuntu-24.04]
         python-version: ['3.11', '3.13']
+        include:
+          # Las rutas UNC y las junctions del servidor MCP solo se pueden probar en Windows.
+          - sistema: windows-2025
+            python-version: '3.13'
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
     steps:
       - name: Clonar repositorio
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,10 +40,12 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Instalar dependencias
-        # setuptools/pip del runner pueden traer CVEs conocidos: se actualizan antes de auditar.
+        # Versiones y hashes fijados, también los de pip y setuptools. `pip check` comprueba que
+        # el lock sigue cumpliendo los rangos de pyproject.toml.
         run: |
-          pip install --upgrade pip setuptools
-          pip install -e ".[dev,auditoria,mcp]"
+          python -m pip install --require-hashes --only-binary :all: -r requirements/dev.txt
+          python -m pip install --no-deps --no-build-isolation -e .
+          python -m pip check
 
       - name: Linter (ruff)
         run: ruff check src/ pruebas/
@@ -42,7 +57,11 @@ jobs:
         run: bandit -r src/ -ll
 
       - name: Vulnerabilidades en dependencias (pip-audit)
-        run: pip-audit --skip-editable
+        # Lo instalado aquí y, aparte, los locks que usan la action y la publicación.
+        run: |
+          pip-audit --skip-editable
+          pip-audit --require-hashes --disable-pip -r requirements/action.txt
+          pip-audit --require-hashes --disable-pip -r requirements/publicar.txt
 
       - name: Tipos (mypy)
         run: mypy
@@ -55,7 +74,8 @@ jobs:
 
   action:
     # La composite action que usan los proyectos destino debe funcionar contra este mismo repo.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

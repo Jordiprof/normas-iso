@@ -1,0 +1,4 @@
+# Herramientas de instalación que también se fijan: sin esto, pip bajaría la última de
+# setuptools para construir el kit. Las dependencias del kit salen de pyproject.toml.
+pip
+setuptools>=77.0

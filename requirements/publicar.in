@@ -1,0 +1,3 @@
+# Solo para .github/workflows/publicar.yml: construir el paquete y generar su SBOM.
+build
+cyclonedx-bom
