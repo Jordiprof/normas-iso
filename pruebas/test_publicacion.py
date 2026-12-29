@@ -32,18 +32,56 @@ def _comprobar(tag, tmp_path):
     )
 
 
-def test_version_coherente_y_notas_del_changelog(tmp_path):
+def test_version_coherente(tmp_path):
+    """Entre versiones, lo único que puede impedir publicar es que haya cambios pendientes."""
     r = _comprobar(f"v{__version__}", tmp_path)
-    assert r.returncode == 0, r.stderr
-    notas = (tmp_path / "notas.md").read_text(encoding="utf-8")
-    assert notas.strip()
-    assert "\n## [" not in notas
+    motivos = r.stderr.strip().partition(": ")[2]
+    assert motivos in ("", "CHANGELOG.md aún tiene cambios sin publicar")
+    assert r.returncode == (1 if motivos else 0)
 
 
 @pytest.mark.parametrize("tag", ["v0.0.1", __version__, "main", f"v{__version__}\nx", ""])
 def test_etiqueta_que_no_corresponde_no_se_publica(tmp_path, tag):
     assert _comprobar(tag, tmp_path).returncode != 0
     assert not (tmp_path / "notas.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("archivo", "antes", "despues", "motivo"),
+    [
+        ("pyproject.toml", 'version = "9.8.7"', 'version = "9.8.6"', "pyproject"),
+        ("src/kit_iso/__init__.py", "9.8.7", "9.8.6", "__version__"),
+        ("README.md", "9.8.7", "9.8.6", "README"),
+        ("CHANGELOG.md", "[9.8.7]", "[9.8.6]", "no tiene notas"),
+        ("CHANGELOG.md", "## [Sin publicar]", "## [Sin publicar]\n\n- algo", "sin publicar"),
+        ("README.md", "x", "x", None),
+    ],
+)
+def test_cada_incoherencia_impide_publicar(tmp_path, archivo, antes, despues, motivo):
+    (tmp_path / "src" / "kit_iso").mkdir(parents=True)
+    textos = {
+        "pyproject.toml": '[project]\nversion = "9.8.7"\n',
+        "src/kit_iso/__init__.py": '__version__ = "9.8.7"\n',
+        "README.md": "uses: Jordiprof/Normas-ISO@v9.8.7\nNormas-ISO.git@v9.8.7\n",
+        "CHANGELOG.md": "# C\n\n## [Sin publicar]\n\n## [9.8.7] — hoy\n\nNotas\n\n## [9.8.0]\n\nX\n",
+    }
+    textos[archivo] = textos[archivo].replace(antes, despues)
+    for nombre, texto in textos.items():
+        (tmp_path / nombre).write_text(texto, encoding="utf-8")
+    r = subprocess.run(
+        [sys.executable, "-X", "utf8", str(GUION), "v9.8.7", "notas.md"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=tmp_path,
+        check=False,
+    )
+    assert (r.returncode == 0) is (motivo is None), r.stderr
+    if motivo:
+        assert motivo in r.stderr
+        assert ";" not in r.stderr  # solo ese motivo
+    else:
+        assert (tmp_path / "notas.md").read_text(encoding="utf-8") == "Notas\n"
 
 
 def test_publicar_separa_construir_de_firmar():

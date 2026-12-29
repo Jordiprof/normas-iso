@@ -36,11 +36,13 @@ Se instala en **cualquier proyecto** con una línea, propone **qué normas puede
 pip install "kit-iso[auditoria] @ git+https://github.com/Jordiprof/Normas-ISO.git@v1.2.0"
 ```
 
+Lo que el [CHANGELOG](CHANGELOG.md) marca como «Sin publicar» todavía no está en esa versión, aunque este README ya lo describa.
+
 Fija siempre una versión: así cada proyecto actualiza cuando decide. Un tag se puede mover; el commit no. Para la máxima garantía, cambia `@v1.2.0` por el SHA que da `git ls-remote https://github.com/Jordiprof/Normas-ISO.git v1.2.0`.
 
-pip resuelve las dependencias dentro de los rangos de `pyproject.toml`. Si quieres exactamente las versiones con las que se prueba el kit, con hash, instala antes [requirements/action.txt](requirements/action.txt) (o [requirements/mcp.txt](requirements/mcp.txt), con el servidor MCP) de esa misma versión con `pip install --require-hashes -r`.
+pip resuelve las dependencias dentro de los rangos de `pyproject.toml`. Si quieres exactamente las versiones con las que se prueba el kit, con hash, instala antes [requirements/action.txt](requirements/action.txt) (o [requirements/mcp.txt](requirements/mcp.txt), con el servidor MCP) de esa misma versión con `pip install --require-hashes -r`, y después el kit con `--no-deps --no-build-isolation`. Esos archivos existen en las versiones posteriores a la 1.2.0.
 
-**Versiones posteriores a la 1.2.0:** cada [release](https://github.com/Jordiprof/Normas-ISO/releases) incluirá el paquete, su SBOM CycloneDX, los resúmenes SHA-256 y una firma de procedencia que demuestra que lo construyó el workflow de este repositorio. Se comprueba con:
+**Versiones posteriores a la 1.2.0:** cada [release](https://github.com/Jordiprof/Normas-ISO/releases) incluirá el paquete, su SBOM CycloneDX (de una instalación en Linux con Python 3.13), los resúmenes SHA-256 y una firma de procedencia que demuestra que lo construyó el workflow de este repositorio. Se comprueba con:
 
 ```bash
 gh attestation verify kit_iso-X.Y.Z-py3-none-any.whl --repo Jordiprof/Normas-ISO \
@@ -131,7 +133,7 @@ pip install "kit-iso[auditoria,mcp] @ git+https://github.com/Jordiprof/Normas-IS
 
 **Qué comprueba y qué no.** Los seis controles de la [tabla de la CLI](#controles-automatizados) son automáticos y cubren una parte de su norma. ISO 9241, 25012, 42001, 23894, el AI Act y el acceso a base de datos no tienen ninguno. Todo lo que queda sin comprobar aparece en `revision_manual`, con las clases y puntos que hay que revisar.
 
-**Seguridad.** Solo lee: no escribe en el proyecto. No sale de la carpeta indicada en `--raiz` (por defecto, la actual) con `..`, rutas absolutas o de red, y rechaza los enlaces sin visitar su destino. No detecta los enlaces duros (*hard links*), que para el sistema son archivos normales. Los hallazgos dan archivo y tipo de secreto, no su valor. Un `.bandit` del proyecto no se obedece, y las exclusiones de `kit-iso.toml`, los enlaces no seguidos y los `nosec` quedan declarados en la respuesta. Audita proyectos desconocidos con la misma cautela con la que los abrirías.
+**Seguridad.** Solo lee: no escribe en el proyecto. No sale de la carpeta indicada en `--raiz` (por defecto, la actual) con `..`, rutas absolutas o de red, y rechaza los enlaces sin visitar su destino; si `kit-iso.toml` o la fuente del SBOM son un enlace, da un error. No detecta los enlaces duros (*hard links*), que para el sistema son archivos normales. Los hallazgos dan archivo y tipo de secreto, no su valor. Un `.bandit` del proyecto no se obedece, y las exclusiones de `kit-iso.toml`, los enlaces no seguidos y los `nosec` quedan declarados en la respuesta. Audita proyectos desconocidos con la misma cautela con la que los abrirías.
 
 **Pruébalo** con el proyecto de [ejemplos/demo_mcp](ejemplos/demo_mcp/README.md), que trae fallos a propósito y un guion.
 
@@ -267,7 +269,7 @@ Los controles de módulos no activos aparecen como **omitidos**: quedan en el in
 
 ### Códigos de salida
 
-- `0` todos los controles activos pasan · `1` hay fallos · `2` error de uso (directorio o `kit-iso.toml` inválidos).
+- `0` ningún control activo falla (mira las advertencias: son controles sin nada que comprobar) · `1` hay fallos · `2` error de uso (directorio o `kit-iso.toml` inválidos).
 
 ---
 
@@ -382,7 +384,7 @@ Normas-ISO/
 └── CHANGELOG.md
 ```
 
-Los tests que dependen de `argon2-cffi`, `bcrypt`, `radon` o `mcp` se saltan si no están instalados, y algunos solo se ejecutan en Windows o en Linux. CI en GitHub Actions, en los dos sistemas: `ruff`, `black`, `bandit`, `pip-audit`, `mypy`, `pytest`, autoauditoría y prueba de la action.
+Los tests que dependen de `argon2-cffi`, `bcrypt`, `radon` o `mcp` se saltan si no están instalados, y algunos solo se ejecutan en Windows o en Linux. CI en GitHub Actions, en los dos sistemas: `ruff`, `black`, `bandit`, `pip-audit`, `mypy`, `pytest` y autoauditoría. La action se prueba solo en Linux.
 
 **Publicar una versión:** sube el número en `pyproject.toml`, `__init__.py`, README y CHANGELOG, intégralo en `main` y sube la etiqueta `vX.Y.Z`. [publicar.yml](.github/workflows/publicar.yml) repite el CI, comprueba que todo coincide, construye el paquete y el SBOM, los firma y crea la release. Una versión publicada no se modifica: si algo falla, se saca otra. Convenciones de trabajo en [GUARDARRAILES.md](GUARDARRAILES.md); decisiones estructurales en [documentacion/adr/](documentacion/adr/README.md).
 

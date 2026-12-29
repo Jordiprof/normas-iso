@@ -29,6 +29,7 @@ def problemas(tag: str) -> list[str]:
         "kit_iso.__version__ es otra": f'__version__ = "{version}"' not in codigo,
         "el README enseña a instalar otra versión": citadas != {version},
         "CHANGELOG.md no tiene notas de esta versión": not _notas(version),
+        "CHANGELOG.md aún tiene cambios sin publicar": bool(_notas("Sin publicar")),
     }
     return [motivo for motivo, falla in fallos.items() if falla]
 
