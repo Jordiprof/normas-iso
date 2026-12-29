@@ -57,14 +57,25 @@ runs:
         STATUS=0
         "$PYTHON_KIT" -I - <<'PY_KIT' || STATUS=$?
         import os, shlex, subprocess, sys
+        from pathlib import Path
+        from kit_iso.mcp_servidor import resolver_ruta
+        # Un PR podría cambiar la carpeta auditada por un enlace a otra sin problemas.
+        try:
+            resolver_ruta(Path.cwd().resolve(), os.environ["DIRECTORIO"])
+        except ValueError as e:
+            sys.exit(f"directorio no válido: {e}")
         orden = [sys.executable, "-I", "-m", "kit_iso.cli", "auditar", "--salida", os.environ["INFORME"]]
         orden += [*shlex.split(os.environ["ARGUMENTOS"]), "--", os.environ["DIRECTORIO"]]
         sys.exit(subprocess.run(orden).returncode)
         PY_KIT
+        if [ ! -f "$INFORME" ]; then
+          echo "::error::kit-iso: no hay informe; no se ha auditado nada"
+          exit 2
+        fi
         if [ "$STATUS" -ne 0 ]; then
           echo "::error::kit-iso: hay controles fallidos (ver el artefacto informe-kit-iso)"
         fi
-        if [ -f "$INFORME" ]; then cat "$INFORME" >> "$GITHUB_STEP_SUMMARY"; fi
+        cat "$INFORME" >> "$GITHUB_STEP_SUMMARY"
         exit "$STATUS"
 
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

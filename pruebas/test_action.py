@@ -182,6 +182,28 @@ def test_directorio_no_se_interpreta_como_opcion(auditar):
 
 
 @solo_posix
+def test_directorio_enlazado_o_ajeno_no_da_un_verde_falso(auditar):
+    """Un PR podría cambiar la carpeta auditada por un enlace a otra limpia."""
+    limpia = auditar.temporal / "limpia"
+    limpia.mkdir()
+    (limpia / "a.py").write_text("x = 1\n", encoding="utf-8")
+    config = '[kit-iso]\nmodulos = ["seguridad"]\n'
+    (limpia / "kit-iso.toml").write_text(config, encoding="utf-8")
+    (auditar.proyecto / "src").symlink_to(limpia)
+    assert auditar(directorio="src").returncode != 0
+    assert auditar(directorio=str(limpia)).returncode != 0
+    assert auditar(directorio="..").returncode != 0
+
+
+@solo_posix
+@pytest.mark.parametrize("argumentos", ["--help", "--salida otro.md"])
+def test_sin_informe_no_hay_verde(auditar, argumentos):
+    r = auditar(argumentos=argumentos)
+    informe = auditar.temporal / "informe-kit-iso.md"
+    assert informe.exists() or r.returncode != 0
+
+
+@solo_posix
 @pytest.mark.parametrize("modulo", ["shlex", "subprocess", "kit_iso", "bandit"])
 def test_action_no_ejecuta_modulos_del_proyecto_auditado(auditar, modulo):
     (auditar.proyecto / f"{modulo}.py").write_text("open('PWNED', 'w').close()\n", encoding="utf-8")
