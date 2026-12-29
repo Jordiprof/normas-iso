@@ -120,10 +120,13 @@ def _descripcion(resultado: dict) -> str:
 
 def _ejecutar_bandit(archivos: list[str]) -> tuple[dict | None, str | None]:
     """Lanza bandit en JSON. Devuelve (datos, None) o (None, mensaje de error)."""
+    # `-I` no se hereda: sin repetirlo, un PYTHONPATH relativo cargaría módulos del proyecto.
+    # Entonces se ignora PYTHONIOENCODING, de ahí `-X utf8`.
+    aislado = ["-I"] if sys.flags.isolated else []
     # Con el intérprete actual: funciona aunque el venv no esté en el PATH.
     try:
         proc = subprocess.run(  # nosec B603 — comando fijo sin shell; las rutas van por stdin
-            [sys.executable, "-c", _LANZAR_BANDIT],
+            [sys.executable, *aislado, "-X", "utf8", "-c", _LANZAR_BANDIT],
             # Una tubería propia: heredar stdin bloquea bajo un servidor MCP por stdio.
             input=json.dumps([*_ARGUMENTOS, "--", *archivos]),
             capture_output=True,

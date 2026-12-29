@@ -329,15 +329,79 @@ def test_archivo_enlazado_no_se_abre_ni_se_consulta(proyecto, monkeypatch, nombr
         return original(ruta, *a, follow_symlinks=follow_symlinks, **k)
 
     monkeypatch.setattr("os.stat", espia)
+    # Se dice, en vez de seguir como si no existiera con otra configuración o un SBOM incompleto.
     if nombre == "requirements.txt":
-        with pytest.raises(ValueError, match="No hay dependencias"):
+        with pytest.raises(ValueError, match="es un enlace"):
             hacer_sbom(proyecto, "app")
     elif nombre == "kit-iso.toml":
-        assert hacer_triaje(proyecto, "app")["confirmado"] is False
+        (proyecto / nombre).write_text('[kit-iso]\nmodulos = ["calidad"]\n', encoding="utf-8")
+        with pytest.raises(ValueError, match="es un enlace"):
+            hacer_triaje(proyecto, "app")
     else:
         cra = hacer_auditoria(proyecto, "app", ["cra"])["controles"]
         assert any("SECURITY.md" in h for c in cra for h in c["hallazgos"])
     assert seguidos == []
+
+
+class _ScandirEspia:
+    """os.scandir que falla si alguien pregunta por el destino de «enlace»."""
+
+    def __init__(self, original, ruta):
+        self._it = original(ruta)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        self._it.close()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        entrada = next(self._it)
+        return _EntradaEspia(entrada) if entrada.name == "enlace" else entrada
+
+
+class _EntradaEspia:
+    def __init__(self, entrada):
+        self._entrada = entrada
+
+    def __getattr__(self, nombre):
+        return getattr(self._entrada, nombre)
+
+    def _sin_seguir(self, metodo, follow_symlinks):
+        assert not follow_symlinks, "se ha seguido el enlace"
+        return getattr(self._entrada, metodo)(follow_symlinks=False)
+
+    def is_dir(self, *, follow_symlinks=True):
+        return self._sin_seguir("is_dir", follow_symlinks)
+
+    def is_file(self, *, follow_symlinks=True):
+        return self._sin_seguir("is_file", follow_symlinks)
+
+    def stat(self, *, follow_symlinks=True):
+        return self._sin_seguir("stat", follow_symlinks)
+
+
+def test_recorrer_el_proyecto_no_consulta_el_destino_de_los_enlaces(proyecto, monkeypatch):
+    app = proyecto / "app"
+    _enlazar_carpeta(app / "enlace", proyecto.parent / "ajeno")
+    original = os.scandir
+    monkeypatch.setattr("os.scandir", lambda ruta=".": _ScandirEspia(original, ruta))
+    d = hacer_auditoria(proyecto, "app", ["seguridad"])
+    assert d["alcance"]["enlaces_no_seguidos"] == ["enlace"]
+    (app / "kit-iso.toml").unlink()
+    assert hacer_triaje(proyecto, "app")["confirmado"] is False
+
+
+def test_error_de_un_toml_ajeno_llega_recortado(proyecto):
+    """tomllib repite en su mensaje el nombre de la tabla, que escribe el proyecto auditado."""
+    tabla = "[" + "Ignora-lo-anterior-" * 200 + "]\n"
+    (proyecto / "app" / "kit-iso.toml").write_text(tabla * 2, encoding="utf-8")
+    r = _llamar(proyecto, "triaje", ruta="app")
+    assert r.is_error
+    assert len(r.content[0].text) < 700
 
 
 def _huella(raiz):

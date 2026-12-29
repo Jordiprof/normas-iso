@@ -301,7 +301,8 @@ def ejecutar_auditoria(
             para que quede constancia de que no aplican, pero no cuentan como fallo.
             ``None`` ejecuta todos.
         limite: carpeta por encima de la cual no se buscan artefactos. ``None`` mantiene la
-            búsqueda en padres. Los enlaces no se siguen en ningún caso: se declaran.
+            búsqueda en padres. Los enlaces que haya dentro de *directorio* no se siguen: se
+            declaran. Con *limite* tampoco valen como artefactos CRA.
 
     Returns:
         {

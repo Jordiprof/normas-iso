@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kit_iso import INSTALAR, __version__, perfiles
-from kit_iso._archivos import limpiar, pasa_por_enlace
+from kit_iso._archivos import es_enlace, limpiar, pasa_por_enlace
 from kit_iso._auditoria import auditar_proyecto
 from kit_iso.catalogo import catalogo, norma_de, tipo_de
 from kit_iso.cra import GeneradorSBOM
@@ -192,6 +192,8 @@ def hacer_sbom(raiz: Path, ruta: str) -> dict[str, Any]:
     candidatos = []
     for nombre in FUENTES_SBOM:
         fuente = directorio / nombre
+        if es_enlace(fuente):
+            raise ValueError(f"{nombre} es un enlace y no se sigue: el SBOM saldría incompleto.")
         if _archivo_dentro(raiz, fuente):
             sbom = GeneradorSBOM().desde_requirements(str(fuente), directorio.name)
             sbom["metadata"].setdefault("properties", []).append(
@@ -249,7 +251,8 @@ def crear_servidor(raiz: Path | str) -> MCPServer:
         try:
             return await run_sync(partial(operacion, base, *args))
         except ValueError as e:
-            raise ToolError(str(e)) from e
+            # Puede citar texto del proyecto: tomllib repite los nombres de tabla enteros.
+            raise ToolError(limpiar(str(e), 500)) from e
 
     @servidor.tool(annotations=solo_lectura)
     async def triaje(ruta: str = ".") -> dict[str, Any]:
