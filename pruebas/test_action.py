@@ -94,6 +94,8 @@ def test_locks_completos_y_acordes_con_pyproject():
                 fijadas.setdefault(canonicalize_name(m[1]), []).append(m[2])
             else:
                 assert bloque.lstrip().startswith("#"), bloque[:80]
+        # Con dos versiones de un paquete según la de Python, pip-audit solo revisaría una.
+        assert not {p: v for p, v in fijadas.items() if len(set(v)) > 1}, lock.name
         for texto in esperado.get(lock.name, []):
             req = Requirement(texto)
             versiones = fijadas.get(canonicalize_name(req.name), [])

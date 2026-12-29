@@ -24,6 +24,7 @@ Versionado: [Semantic Versioning 2.0.0](https://semver.org/lang/es/)
 
 ### Cambiado
 
+- **Python 3.11.5 como mínimo** (antes 3.11.0): con las anteriores se instalaba un `soupsieve` con tres vulnerabilidades conocidas.
 - **`kit-iso[mcp]` exige `mcp>=2.3,<3`** (antes `>=1.30,<2`).
 - La action instala el kit en un entorno propio: `kit-iso` ya no queda disponible para los pasos siguientes del job, y `informe-kit-iso.md` ya no aparece en la carpeta del proyecto (sigue en el artefacto y en el resumen).
 - El informe declara todos los enlaces no seguidos, no solo los de carpetas y archivos analizables.

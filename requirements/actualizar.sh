@@ -8,7 +8,7 @@ set -euo pipefail
 compilar() {
   local salida="$1"
   shift
-  uv pip compile --quiet --universal --python-version 3.11 --generate-hashes \
+  uv pip compile --quiet --universal --python-version 3.11.5 --generate-hashes \
     --exclude-newer "${ESPERA:-7 days}" \
     --custom-compile-command "bash requirements/actualizar.sh" \
     "${OPCIONES[@]}" "$@" --output-file "requirements/$salida"
