@@ -2,11 +2,13 @@
 # Lista los módulos del kit que aplican a ESTE proyecto y por qué. Se commitea.
 
 [kit-iso]
-version = "1.1.0"
+version = "1.2.0"
 perfil = "personalizado"
 modulos = ["seguridad", "calidad", "iso_5055", "cra"]
 pendientes = []
 umbral_complejidad = 10
+# ejemplos/ y pruebas/ llevan fallos puestos a propósito (contraseñas falsas, eval) para enseñar
+# y probar los detectores; venv/ y build/ no son código del kit.
 excluir = ["ejemplos/*", "pruebas/*", "venv/*", "build/*"]
 
 [kit-iso.triaje]

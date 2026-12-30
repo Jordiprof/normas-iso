@@ -10,7 +10,7 @@ import codecs
 import os
 import stat
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
@@ -26,6 +26,53 @@ def es_enlace(ruta: str | Path) -> bool:
     except OSError:
         return False
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == _REPARSE_JUNCTION
+
+
+def pasa_por_enlace(raiz: Path, ruta: Path) -> bool:
+    """True si algún tramo de *ruta* por debajo de *raiz* es un enlace.
+
+    Baja carpeta a carpeta y para en el primero: así nunca se visita su destino, que podría ser
+    una ruta de red (``\\\\servidor\\x``) y abrir una conexión con solo consultarla.
+    """
+    actual = raiz
+    for tramo in ruta.relative_to(raiz).parts:
+        actual /= tramo
+        if es_enlace(actual):
+            return True
+    return False
+
+
+def recorrer(
+    raiz: Path, ilegible: Callable[[str], None] | None = None
+) -> Iterator[tuple[str, list[str], list[str], list[str]]]:
+    """Da (carpeta, subcarpetas, archivos, enlaces) de todo el árbol, en orden y sin enlaces.
+
+    No se usa `os.walk`: para clasificar cada entrada pregunta por el destino de los enlaces
+    aunque después no entre en ellos. Quitar nombres de *subcarpetas* evita recorrerlas.
+    """
+    pendientes = [str(raiz)]
+    while pendientes:
+        actual = pendientes.pop()
+        carpetas: list[str] = []
+        archivos: list[str] = []
+        enlaces: list[str] = []
+        try:
+            with os.scandir(actual) as entradas:
+                for entrada in entradas:
+                    if es_enlace(entrada.path):
+                        enlaces.append(entrada.name)
+                    elif entrada.is_dir(follow_symlinks=False):
+                        carpetas.append(entrada.name)
+                    else:
+                        archivos.append(entrada.name)
+        except OSError:
+            if ilegible is not None:
+                ilegible(actual)
+            continue
+        for nombres in (carpetas, archivos, enlaces):
+            nombres.sort()
+        yield actual, carpetas, archivos, enlaces
+        pendientes += [os.path.join(actual, c) for c in reversed(carpetas)]
 
 
 def leer(ruta: Path) -> str:
@@ -72,25 +119,12 @@ def _excluido(rel: str, globs: list[str]) -> bool:
     return any(fnmatch(rel, g) for g in globs)
 
 
-def _podar_enlaces(actual: str, carpetas: list[str], inv: Inventario) -> None:
-    """Quita de *carpetas* los enlaces (os.walk ya no entra en ellos) y los anota."""
-    for nombre in sorted(carpetas):
-        ruta = Path(actual, nombre)
-        if es_enlace(ruta):
-            carpetas.remove(nombre)
-            inv.enlaces.append(inv.relativa(ruta))
-    carpetas.sort()
-
-
 def _clasificar(ruta: Path, inv: Inventario, globs: list[str]) -> None:
     ext = ruta.suffix.lower()
     if ext not in inv.archivos:
         return
-    rel = inv.relativa(ruta)
-    if _excluido(rel, globs):
+    if _excluido(inv.relativa(ruta), globs):
         inv.excluidos[ext] += 1
-    elif es_enlace(ruta):
-        inv.enlaces.append(rel)
     else:
         inv.archivos[ext].append(ruta)
 
@@ -98,7 +132,7 @@ def _clasificar(ruta: Path, inv: Inventario, globs: list[str]) -> None:
 def inventariar(
     raiz: Path, excluir: Iterable[str] | None, extensiones: Iterable[str]
 ) -> Inventario:
-    """Recorre *raiz* sin seguir enlaces.
+    """Recorre *raiz* sin seguir enlaces. Los anota todos: sin visitarlos no se sabe qué son.
 
     Los globs de *excluir* se comparan con la ruta relativa en formato POSIX
     (p. ej. ``ejemplos/*``, ``*_test.py``).
@@ -109,12 +143,12 @@ def inventariar(
         inv.archivos[ext] = []
         inv.excluidos[ext] = 0
 
-    def ilegible(error: OSError) -> None:
-        inv.ilegibles.append(f"{inv.relativa(error.filename)}: carpeta ilegible")
+    def ilegible(carpeta: str) -> None:
+        inv.ilegibles.append(f"{inv.relativa(carpeta)}: carpeta ilegible")
 
-    for actual, carpetas, nombres in os.walk(raiz, onerror=ilegible):
-        _podar_enlaces(actual, carpetas, inv)
-        for nombre in sorted(nombres):
+    for actual, _carpetas, nombres, enlaces in recorrer(raiz, ilegible):
+        inv.enlaces += [inv.relativa(Path(actual, e)) for e in enlaces]
+        for nombre in nombres:
             _clasificar(Path(actual, nombre), inv, globs)
     inv.enlaces = [
         e for e in inv.enlaces if not _excluido(e, globs) and not _excluido(f"{e}/x", globs)

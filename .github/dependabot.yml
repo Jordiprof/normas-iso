@@ -1,10 +1,24 @@
+# Propone versiones nuevas una vez al mes, en un PR por grupo, y espera 7 días antes de proponer
+# una: es el margen en el que se suele descubrir un paquete malicioso. Los arreglos de seguridad
+# no esperan, pero GitHub solo los propone si se activan en los ajustes del repositorio.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      acciones:
+        patterns: ["*"]
   - package-ecosystem: pip
-    directory: /
+    directories: ["/", "/requirements"]
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: ["minor", "patch"] # las mayores, en su propio PR

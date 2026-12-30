@@ -36,7 +36,7 @@ Orden por defecto para una tarea de código no trivial en este proyecto:
 5. **Verificar.** Evidencia real de que funciona (ejecución de `pruebas/`, no "parece correcto").
 6. **Revisar.** Antes de integrar.
 
-**Transversal:** seguridad-y-privacidad en cada frontera de confianza; dependencias-y-gestion-paquetes al tocar `requirements.txt` / `pyproject.toml`; apis-e-interfaces si el cambio expone un contrato público del paquete.
+**Transversal:** seguridad-y-privacidad en cada frontera de confianza; dependencias-y-gestion-paquetes al tocar `pyproject.toml` o `requirements/`; apis-e-interfaces si el cambio expone un contrato público del paquete.
 
 ---
 
@@ -56,7 +56,7 @@ _Declarado con `/guardarrailes declarar` el 2026-07-16._
 | arquitectura-y-diseno | ✅ | Un módulo por norma; `_auditoria.py` separado de `cli.py` para testabilidad. |
 | calidad-codigo | ✅ | ruff + black en CI. |
 | apis-e-interfaces | ✅ | Doble contrato: la CLI (`kit-iso auditar`, flags, exit codes) y la API pública de la librería (clases validadoras). Versionado semver desde v1.0.0. |
-| dependencias-y-gestion-paquetes | ✅ | `pyproject.toml` + `requirements.txt`; deps de runtime mínimas, extras opcionales para dev. |
+| dependencias-y-gestion-paquetes | ✅ | `pyproject.toml` (rangos) + `requirements/*.txt` (locks con hashes); deps de runtime mínimas, extras opcionales para dev. |
 | revisor-codigo | ✅ | Aplica a cada cambio antes de integrarlo. |
 
 Ninguno se declara "no aplica": las 8 disciplinas son relevantes en esta librería.

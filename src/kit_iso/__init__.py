@@ -1,4 +1,4 @@
-"""kit_iso — controles técnicos automatizables para cumplimiento normativo.
+"""kit_iso — controles técnicos automatizables inspirados en normas.
 
 Este paquete ayuda a implementar controles técnicos alineados con normas ISO;
 no certifica el cumplimiento de ninguna norma (eso corresponde a un sistema de

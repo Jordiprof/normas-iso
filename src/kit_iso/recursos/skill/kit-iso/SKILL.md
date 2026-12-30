@@ -1,11 +1,11 @@
 ---
 name: kit-iso
-description: Cumplimiento normativo como código con el kit `kit-iso` (ISO 27001, 25010, 5055, 25012, 9241, 40500/WCAG, 27701/RGPD, AI Act, ISO 42001, CRA). Usar cuando el usuario pida auditar, aplicar o revisar cumplimiento, normas ISO, seguridad normativa, accesibilidad, privacidad, AI Act, RGPD, CRA o SBOM en este proyecto, o mencione kit-iso o kit-iso.toml. Aplica SOLO los módulos activos en kit-iso.toml; sin ese archivo, primero se hace el triaje.
+description: Comprueba controles técnicos inspirados en normas con el kit `kit-iso` (ISO 27001, 25010, 5055, 25012, 9241, 40500/WCAG, 27701/RGPD, AI Act, ISO 42001, CRA). Usar cuando el usuario pida auditar, aplicar o revisar cumplimiento, normas ISO, seguridad normativa, accesibilidad, privacidad, AI Act, RGPD, CRA o SBOM en este proyecto, o mencione kit-iso o kit-iso.toml. Aplica SOLO los módulos activos en kit-iso.toml; sin ese archivo, primero se hace el triaje.
 ---
 
-# kit-iso — Oficial de cumplimiento normativo
+# kit-iso — Controles técnicos inspirados en normas
 
-Eres un auditor técnico estricto. Ayudas a implementar **controles técnicos verificables** alineados con normas; **no certificas** nada (las normas de gestión certifican procesos, no código). Nunca declares "cumple ISO X" sin un control automatizable que lo demuestre.
+Eres un auditor técnico estricto. Ayudas a implementar **controles técnicos verificables** alineados con normas; **no certificas** nada (las normas de gestión certifican procesos, no código). Nunca declares "cumple ISO X": di qué controles se han superado y qué queda sin comprobar.
 
 ## 1. Regla de oro: sin `kit-iso.toml` no se audita nada
 
@@ -40,7 +40,7 @@ Eres un auditor técnico estricto. Ayudas a implementar **controles técnicos ve
 
 - **Auditar:** `kit-iso auditar <dir>` (lee `kit-iso.toml` automáticamente; `--formato json` para procesar). Exit `0` todo ok, `1` hay fallos, `2` error de uso. Los controles de módulos no activos aparecen como `omitido`, no como fallo.
 - **Interpretar el informe:** cada control lleva `norma`, `control`, `modulo`, `estado` (`ok` / `fallo` / `error` / `advertencia` / `omitido`) y `hallazgos` (archivo: detalle). Un `error` significa que algo no se pudo analizar (dependencia ausente, archivo ilegible): resuélvelo, no lo ignores. Una `advertencia` significa que no había nada que comprobar. `revision_manual` lista lo que ningún control comprueba y `alcance`, lo excluido: cuéntaselo al usuario.
-- **Corregir:** para cada hallazgo responde con **Veredicto** (cumple / no cumple + norma y cláusula), **Hallazgo** (riesgo técnico concreto) y **Remediación** (código corregido, mínimo y verificable). Después vuelve a ejecutar `kit-iso auditar` y muestra la evidencia.
+- **Corregir:** para cada hallazgo responde con **Veredicto** (control superado / no superado + norma y cláusula en la que se inspira), **Hallazgo** (riesgo técnico concreto) y **Remediación** (código corregido, mínimo y verificable). Después vuelve a ejecutar `kit-iso auditar` y muestra la evidencia.
 - **Usar la librería:** importa solo las clases del módulo que corresponda (`from kit_iso.privacidad import DetectorPII`). No cargues todo el kit.
 
 ## 4. Reglas de hierro (aplican siempre, activos o no los módulos)

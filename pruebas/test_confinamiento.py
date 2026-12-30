@@ -5,6 +5,8 @@ ejecutarse y rutas que no deben leerse fuera de la carpeta indicada.
 """
 
 import json
+import os
+import subprocess
 import sys
 from unittest.mock import patch
 
@@ -80,6 +82,28 @@ def test_bandit_no_ejecuta_modulos_del_proyecto_auditado(tmp_path, monkeypatch):
     resultado = AnalizadorISO5055().analizar_directorio(".")
     assert not (tmp_path / "EJECUTADO").exists()
     assert resultado["estado"] == "ok"
+
+
+def test_bandit_conserva_el_aislamiento_del_proceso_que_lo_lanza(tmp_path):
+    """Con `-I`, un PYTHONPATH relativo no debe cargar módulos del proyecto en el subproceso."""
+    pytest.importorskip("bandit")
+    (tmp_path / "a.py").write_text("eval('1')\n", encoding="utf-8")
+    (tmp_path / "sitecustomize.py").write_text("open('PWNED', 'w').close()\n", encoding="utf-8")
+    codigo = (
+        "from kit_iso.iso_5055 import AnalizadorISO5055 as A; "
+        "print(A().analizar_directorio('.')['estado'])"
+    )
+    r = subprocess.run(
+        [sys.executable, "-I", "-c", codigo],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": "."},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert r.stdout.strip() == "fallo", r.stderr
+    assert not (tmp_path / "PWNED").exists()
 
 
 def test_hallazgo_cwe_lleva_ruta_relativa(tmp_path):

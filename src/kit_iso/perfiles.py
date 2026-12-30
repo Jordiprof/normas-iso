@@ -8,14 +8,13 @@ guarda junto a su justificación, para que quede escrito por qué cada módulo e
 from __future__ import annotations
 
 import json
-import os
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from kit_iso import __version__
-from kit_iso._archivos import es_enlace, leer, limpiar
+from kit_iso._archivos import es_enlace, leer, limpiar, recorrer
 
 NOMBRE_CONFIG = "kit-iso.toml"
 
@@ -236,17 +235,11 @@ def _detectar_datasets(ind: Indicadores) -> tuple[bool, str]:
 
 def _archivos_por_extension(directorio: Path, ext: str, limite: int) -> list[Path]:
     encontrados: list[Path] = []
-    for actual, carpetas, archivos in os.walk(directorio):
-        carpetas[:] = sorted(
-            c
-            for c in carpetas
-            if c not in _IGNORAR_DIRS
-            and not c.startswith(".")
-            and not es_enlace(os.path.join(actual, c))
-        )
-        for nombre in sorted(archivos):
+    for actual, carpetas, archivos, _enlaces in recorrer(directorio):
+        carpetas[:] = [c for c in carpetas if c not in _IGNORAR_DIRS and not c.startswith(".")]
+        for nombre in archivos:
             ruta = Path(actual, nombre)
-            if ruta.suffix.lower() != ext or es_enlace(ruta):
+            if ruta.suffix.lower() != ext:
                 continue
             encontrados.append(ruta)
             if len(encontrados) >= limite:
@@ -499,11 +492,14 @@ def carpeta_y_padres(directorio: Path, niveles: int, limite: Path | None = None)
 def localizar(directorio: Path | str, limite: Path | None = None) -> Path | None:
     """Devuelve la ruta de `kit-iso.toml` buscando en *directorio* y sus padres (hasta 3).
 
-    Con *limite* (ruta resuelta) no se busca por encima de esa carpeta.
+    Con *limite* (ruta resuelta) no se busca por encima de esa carpeta ni se siguen enlaces: si
+    la configuración que tocaría usar es uno, ValueError. Seguir buscando auditaría con otra.
     """
     actual = Path(directorio).resolve()
     for candidato in carpeta_y_padres(actual, 3, limite.resolve() if limite else None):
         f = candidato / NOMBRE_CONFIG
+        if limite is not None and es_enlace(f):
+            raise ValueError(f"{f} es un enlace y no se sigue. Pon en su lugar el archivo real.")
         if f.is_file():
             return f
     return None

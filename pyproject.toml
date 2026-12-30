@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kit-iso"
 version = "1.2.0"
-description = "Controles técnicos automatizables para cumplimiento normativo (ISO 27001, 25010, 9241, 40500, AI Act, CRA)"
+description = "Comprueba controles técnicos inspirados en normas (ISO 27001, 25010, 9241, 40500, AI Act, CRA)"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 license = "LicenseRef-Proprietary"
 license-files = ["LICENSE"]
 authors = [{ name = "Jordi" }]
@@ -51,9 +51,9 @@ auditoria = [
     "bandit>=1.7.0",
     "radon>=6.0.0",
 ]
-# Servidor MCP `kit-iso-mcp`. La rama 2.x renombra FastMCP: ver ADR 0005.
+# Servidor MCP `kit-iso-mcp`. Usa la API de la rama 2.x (MCPServer): ver ADR 0005.
 mcp = [
-    "mcp>=1.30,<2",
+    "mcp>=2.3,<3",
 ]
 # Drivers de BaseDatosSegura.
 bd = [
