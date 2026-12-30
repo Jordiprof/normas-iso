@@ -95,7 +95,7 @@ def test_publicar_separa_construir_de_firmar():
         "id-token": "write",
         "attestations": "write",
     }
-    assert set(trabajos["publicar"]["needs"]) == {"pruebas", "construir"}
+    assert set(trabajos["publicar"]["needs"]) == {"pruebas", "seguridad", "construir"}
     usos = [p.get("uses", "") for p in trabajos["publicar"]["steps"]]
     assert sum(u.startswith("actions/attest@") for u in usos) == 2  # procedencia y SBOM
     assert not any(u.startswith("actions/checkout@") for u in usos)

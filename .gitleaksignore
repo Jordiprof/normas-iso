@@ -1,0 +1,5 @@
+# Avisos de gitleaks revisados. Cada uno lleva motivo y fecha en la que hay que volver a mirarlo.
+#
+# Clave inventada en un test del detector de secretos; ya no está en la versión actual, solo en el
+# historial. Revisado 2026-12-26. Caduca: 2027-06-26.
+853987afa78208195c3d576e162349af1700d670:pruebas/test_seguridad.py:generic-api-key:79

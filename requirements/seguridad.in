@@ -1,0 +1,3 @@
+# Solo para .github/workflows/seguridad.yml: revisar los workflows y las dependencias.
+pip-audit
+zizmor

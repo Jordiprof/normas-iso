@@ -18,6 +18,11 @@ jobs:
       contents: read
     uses: $/.github/workflows/ci.yml
 
+  seguridad:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/seguridad.yml
+
   construir:
     # Aquí se ejecuta código de terceros (setuptools, build, cyclonedx-bom): solo puede leer.
     runs-on: ubuntu-24.04
@@ -81,7 +86,7 @@ jobs:
 
   publicar:
     # Único trabajo que puede firmar y escribir. No descarga el código ni instala nada.
-    needs: [pruebas, construir]
+    needs: [pruebas, seguridad, construir]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: publicacion

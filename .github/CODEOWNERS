@@ -1,0 +1,14 @@
+# Archivos que deciden qué se comprueba y qué se publica. Con la protección de `main` que exige
+# revisión de los propietarios, nadie más puede cambiarlos.
+/.github/                 @Jordiprof
+/action.yml               @Jordiprof
+/requirements/            @Jordiprof
+/pyproject.toml           @Jordiprof
+/kit-iso.toml             @Jordiprof
+/src/kit_iso/recursos/    @Jordiprof
+# .gitleaks.toml y zizmor.y*ml no existen: crearlos bastaría para relajar esas herramientas.
+/.gitleaksignore          @Jordiprof
+/.gitleaks.toml           @Jordiprof
+/zizmor.yml               @Jordiprof
+/zizmor.yaml              @Jordiprof
+/.pre-commit-config.yaml  @Jordiprof

@@ -21,6 +21,7 @@ Versionado: [Semantic Versioning 2.0.0](https://semver.org/lang/es/)
 
 - `publicar.yml`: cada etiqueta genera una release con el paquete, SBOM CycloneDX, resúmenes SHA-256 y firma de procedencia.
 - CI también en Windows.
+- `seguridad.yml`: busca secretos en todo el historial, revisa los workflows y las dependencias en cada PR, cada lunes y antes de publicar.
 
 ### Cambiado
 

@@ -73,7 +73,7 @@ def test_locks_completos_y_acordes_con_pyproject():
     from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name
 
-    assert [r.name for r in LOCKS] == ["action.txt", "dev.txt", "mcp.txt", "publicar.txt"]
+    assert [r.stem for r in LOCKS] == ["action", "dev", "mcp", "publicar", "seguridad"]
     proyecto = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     extras = proyecto["optional-dependencies"]
     base = proyecto["dependencies"]

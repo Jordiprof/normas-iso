@@ -82,6 +82,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./
+      # Sin confirmar que `$/` admita una action en la raíz del repo; aquí `./` solo puede ser el
+      # código recién clonado. Revisar antes del 2027-06-26.
+      - uses: ./ # zizmor: ignore[self-repository]
         with:
           directorio: .

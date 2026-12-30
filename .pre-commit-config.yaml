@@ -1,0 +1,9 @@
+# Busca secretos en lo que se va a incluir en el commit, antes de que salga del ordenador.
+# Usa el gitleaks instalado en el equipo (v8.30.1): compilarlo aquí exigiría Go, que el Control
+# de aplicaciones de Windows bloquea. Activación: pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
+    hooks:
+      - id: gitleaks-system
+        pass_filenames: false
